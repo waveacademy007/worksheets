@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.7";
+import { createApi, DEMO } from "./api.js?v=4.8";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.7";
-import { SAMPLE } from "./sample-questions.js?v=4.7";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.7";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint } from "./constants.js?v=4.8";
+import { SAMPLE } from "./sample-questions.js?v=4.8";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.8";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.7";
+const APP_VERSION = "4.8";
 const APP_DATE = "5 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -1503,7 +1503,7 @@ function qHTML(q,n){
   // source & year: own line at the end of the question, right side, bold
   // test paper: objective questions get an answer box (on the source line when there is one)
   const ab=settings.tp&&settings.tpAns!==false&&KEY_TABLE.has(q.type)?`<span class="ab">Ans. <i class="${q.type==="FB"||q.type==="NUM"?"w":""}"></i></span>`:"";
-  const st=settings.srcOn&&srcText(q)?`<div class="srcl${ab?" abrow":""}"><span>[${esc(srcText(q))}]</span>${ab}</div>`:ab?`<div class="abrow">${ab}</div>`:"";
+  const st=settings.srcOn&&srcPrint(q)?`<div class="srcl${ab?" abrow":""}"><span>[${esc(srcPrint(q))}]</span>${ab}</div>`:ab?`<div class="abrow">${ab}</div>`:"";
   // no blank answer lines under written questions (removed on request)
   let b="";
   if(isMCQ(q.type))b=`<div class="s">${mk}${mt(q.text)}</div>`+(hasOImg(q)?oGridHTML(q,q.opts||[]).join(""):optsHTML(q.opts))+st;
@@ -2399,7 +2399,7 @@ function pptBlocks(q, n, imgPng) {
     opts.forEach((o, i) => B.push({ k: "opt", label: "abcd"[i] + ")", text: o || "", optIndex: i, optCount: opts.length, all: opts }));
   }
   // source & year: last line, right side, bold gold
-  if (settings.srcOn && srcText(q)) B.push({ k: "src", text: `[${srcText(q)}]` });
+  if (settings.srcOn && srcPrint(q)) B.push({ k: "src", text: `[${srcPrint(q)}]` });
   return B;
 }
 // Lay blocks out in a column of width w at font pt. Returns pages of placed pieces.

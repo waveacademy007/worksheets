@@ -32,3 +32,5 @@ export function parseSources(text, yearDefault) {
   return out;
 }
 export const srcText = q => (q.src || []).map(x => (x.y ? `${x.s} ${x.y}` : x.s)).join(", ");
+// Source tag printed on worksheets: "Other" is left out, so a question with only "Other" prints no tag
+export const srcPrint = q => srcText({ src: (q.src || []).filter(x => x.s !== "Other") });
