@@ -390,20 +390,18 @@ const SUBJECT_ICONS = {
   _: { bg: "#eef2f6", svg: '<path d="M10 10h12a4 4 0 0 1 4 4v24a3 3 0 0 0-3-3H10zM38 10H26a4 4 0 0 0-4 4v24a3 3 0 0 1 3-3h13z" fill="#fff" stroke="#0e2a47" stroke-width="2.2" stroke-linejoin="round"/>' }
 };
 function initHome() {
-  fillSel($("fExam"), [["", "All exams"], ["CBSE", "CBSE"], ["JEE", "JEE"], ["NEET", "NEET"], ["OLYMPIAD", "OLYMPIAD"]]);
   fillSel($("fClass"), CLASSES.map(c => [String(c), "Class " + roman(c)]));
   fillSel($("fType"), TYPE_ORDER.map(k => [k, TYPES[k]]), "All types");
   fillSel($("fMarks"), [1, 2, 3, 4, 5].map(m => [String(m), m + (m === 1 ? " mark" : " marks")]), "All marks");
   fillSel($("fSrc"), SOURCES.map(x => [x, x]), "All sources");
   fillSel($("wdSrc"), SOURCES.map(x => [x, x]), "None");
-  const last = store.get("ws_last", { cls: "10", exam: "" });
-  $("fClass").value = last.cls || "10"; $("fExam").value = last.exam || "";
+  const last = store.get("ws_last", { cls: "10" });
+  $("fClass").value = last.cls || "10";
   nav.cls = +$("fClass").value;
   renderHome();
 }
 $("fClass").onchange = () => { nav.cls = +$("fClass").value; nav.subject = ""; nav.chapter = ""; saveLast(); renderSubjects(true); };
-$("fExam").onchange = () => { saveLast(); if (curView === "bank") renderList(); };
-function saveLast() { store.set("ws_last", { cls: $("fClass").value, exam: $("fExam").value }); }
+function saveLast() { store.set("ws_last", { cls: $("fClass").value }); }
 // Subjects of a class in the admin's order. Teachers don't see hidden ones; the admin sees them marked.
 const visibleChapters = (cls, subj) => {
   const has = new Set(chapterMap[cls + "|" + subj] || []);
@@ -481,12 +479,9 @@ function usable() {
   const hid = new Set(conList(nav.cls, nav.subject, nav.chapter, true).filter(x => x.h).map(x => x.n.toLowerCase()));
   return hid.size ? current.filter(q => !q.concept || !hid.has(q.concept.toLowerCase())) : current;
 }
-// The Exam picker on the home screen also filters this list. Old questions may keep exam as text
-// ("cbse, jee") or in another case, so compare on the clean four-exam list.
-const examOk = q => { const e = $("fExam").value; return !e || normExam(q.exam, q.src).includes(e); };
 // Concept chips: syllabus order first, then any other concept found on the questions
 function renderConcepts() {
-  const qs = usable().filter(examOk), box = $("cChips");
+  const qs = usable(), box = $("cChips");
   const count = new Map(); let none = 0;
   qs.forEach(q => { if (q.concept) { const k = q.concept.toLowerCase(); count.set(k, (count.get(k) || 0) + 1); } else none++; });
   const names = [];
@@ -502,15 +497,15 @@ $("cChips").addEventListener("click", e => { const b = e.target.closest("[data-c
 function shown() {
   const t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
   const mk = $("fMarks").value;
-  return usable().filter(q => examOk(q) && (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
+  return usable().filter(q => (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
     (!fConcept || (fConcept === "\u0000" ? !q.concept : sameName(q.concept, fConcept))) &&
     (!w || ((q.text || "") + " " + (q.case || "") + " " + (q.reason || "")).toLowerCase().includes(w)));
 }
 function renderList() {
   if (!nav.chapter) return;
   renderConcepts();
-  const list = shown(), total = usable().length, ex = $("fExam").value, inExam = ex ? usable().filter(examOk).length : total;
-  $("shownInfo").textContent = `${list.length} of ${total} questions${ex ? ` · ${ex} only` : ""}`;
+  const list = shown(), total = usable().length;
+  $("shownInfo").textContent = `${list.length} of ${total} questions`;
   $("qlist").innerHTML = list.length ? list.map(q => `<label class="q ${picked.has(q.id) ? "on" : ""}" data-id="${esc(q.id)}">
     <input type="checkbox" ${picked.has(q.id) ? "checked" : ""} aria-label="Use this question">
     <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
@@ -519,8 +514,7 @@ function renderList() {
     ${q.hasImg ? `<img class="qthumb${imgCache[q.id] ? "" : " loading"}" data-qimg="${esc(q.id)}" alt="Diagram, tap to enlarge"${imgCache[q.id] ? ` src="${imgCache[q.id]}"` : ""}>` : ""}
     ${isMCQ(q.type) ? `<div class="opts">${(q.opts || []).map((o, i) => "abcd"[i] + ") " + mt(o)).join(" &nbsp; ")}</div>` : ""}
     ${profile.admin ? `<div class="qadm"><button class="btn qedit" type="button" data-edit="${esc(q.id)}">Edit</button><button class="btn qdel" type="button" data-del="${esc(q.id)}">Delete</button></div>` : ""}</div></label>`).join("")
-    : `<div class="empty">${!total ? "No questions in this chapter yet." : !inExam ? `No ${esc(ex)} questions in this chapter yet.<br><button type="button" class="btn" id="allExams" style="margin-top:12px">Show all exams</button>` : "No questions match this filter."}</div>`;
-  const ae = $("allExams"); if (ae) ae.onclick = () => { $("fExam").value = ""; saveLast(); renderList(); };
+    : `<div class="empty">${total ? "No questions match this filter." : "No questions in this chapter yet."}</div>`;
   watchThumbs();
 }
 // Diagrams load only when their card comes on screen
