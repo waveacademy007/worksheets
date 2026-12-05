@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.6";
+import { createApi, DEMO } from "./api.js?v=4.7";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.6";
-import { SAMPLE } from "./sample-questions.js?v=4.6";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.6";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.7";
+import { SAMPLE } from "./sample-questions.js?v=4.7";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.7";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.6";
+const APP_VERSION = "4.7";
 const APP_DATE = "5 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -883,7 +883,7 @@ $("addCancel").onclick=$("addX").onclick=()=>{$("addModal").hidden=true};
 $("addModal").addEventListener("click",e=>{if(e.target.id==="addModal")$("addModal").hidden=true});
 
 function srcRow(s="",y=""){const d=document.createElement("div");d.className="srcrow";
-  d.innerHTML=`<select aria-label="Source">${SOURCES.map(x=>`<option${x===s?" selected":""}>${x}</option>`).join("")}</select><input type="text" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year" value="${esc(y)}"><button class="btn" type="button" aria-label="Remove source">✕</button>`;
+  d.innerHTML=`<select aria-label="Source">${(s&&!SOURCES.includes(s)?[s,...SOURCES]:SOURCES).map(x=>`<option${x===s?" selected":""}>${esc(x)}</option>`).join("")}</select><input type="text" inputmode="numeric" maxlength="4" placeholder="Year" aria-label="Year" value="${esc(y)}"><button class="btn" type="button" aria-label="Remove source">✕</button>`;
   d.querySelector("button").onclick=()=>d.remove();$("aSrcRows").appendChild(d)}
 $("aSrcAdd").onclick=()=>srcRow();
 function readSrcRows(){return [...$("aSrcRows").children].map(r=>({s:r.querySelector("select").value,y:(r.querySelector("input").value.trim().match(/^(19|20)\d{2}$/)||[""])[0]}))}
