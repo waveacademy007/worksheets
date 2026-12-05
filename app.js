@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.5";
+import { createApi, DEMO } from "./api.js?v=4.6";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.5";
-import { SAMPLE } from "./sample-questions.js?v=4.5";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.5";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.6";
+import { SAMPLE } from "./sample-questions.js?v=4.6";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.6";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.5";
-const APP_DATE = "18 Nov 2026";
+const APP_VERSION = "4.6";
+const APP_DATE = "5 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -481,9 +481,12 @@ function usable() {
   const hid = new Set(conList(nav.cls, nav.subject, nav.chapter, true).filter(x => x.h).map(x => x.n.toLowerCase()));
   return hid.size ? current.filter(q => !q.concept || !hid.has(q.concept.toLowerCase())) : current;
 }
+// The Exam picker on the home screen also filters this list. Old questions may keep exam as text
+// ("cbse, jee") or in another case, so compare on the clean four-exam list.
+const examOk = q => { const e = $("fExam").value; return !e || normExam(q.exam, q.src).includes(e); };
 // Concept chips: syllabus order first, then any other concept found on the questions
 function renderConcepts() {
-  const qs = usable(), box = $("cChips");
+  const qs = usable().filter(examOk), box = $("cChips");
   const count = new Map(); let none = 0;
   qs.forEach(q => { if (q.concept) { const k = q.concept.toLowerCase(); count.set(k, (count.get(k) || 0) + 1); } else none++; });
   const names = [];
@@ -497,17 +500,17 @@ function renderConcepts() {
 }
 $("cChips").addEventListener("click", e => { const b = e.target.closest("[data-con]"); if (!b) return; fConcept = b.dataset.con; renderList(); });
 function shown() {
-  const e = $("fExam").value, t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
+  const t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
   const mk = $("fMarks").value;
-  return usable().filter(q => (!e || (q.exam || []).includes(e)) && (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
+  return usable().filter(q => examOk(q) && (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
     (!fConcept || (fConcept === "\u0000" ? !q.concept : sameName(q.concept, fConcept))) &&
     (!w || ((q.text || "") + " " + (q.case || "") + " " + (q.reason || "")).toLowerCase().includes(w)));
 }
 function renderList() {
   if (!nav.chapter) return;
   renderConcepts();
-  const list = shown(), total = usable().length;
-  $("shownInfo").textContent = `${list.length} of ${total} questions`;
+  const list = shown(), total = usable().length, ex = $("fExam").value, inExam = ex ? usable().filter(examOk).length : total;
+  $("shownInfo").textContent = `${list.length} of ${total} questions${ex ? ` · ${ex} only` : ""}`;
   $("qlist").innerHTML = list.length ? list.map(q => `<label class="q ${picked.has(q.id) ? "on" : ""}" data-id="${esc(q.id)}">
     <input type="checkbox" ${picked.has(q.id) ? "checked" : ""} aria-label="Use this question">
     <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
@@ -516,7 +519,8 @@ function renderList() {
     ${q.hasImg ? `<img class="qthumb${imgCache[q.id] ? "" : " loading"}" data-qimg="${esc(q.id)}" alt="Diagram, tap to enlarge"${imgCache[q.id] ? ` src="${imgCache[q.id]}"` : ""}>` : ""}
     ${isMCQ(q.type) ? `<div class="opts">${(q.opts || []).map((o, i) => "abcd"[i] + ") " + mt(o)).join(" &nbsp; ")}</div>` : ""}
     ${profile.admin ? `<div class="qadm"><button class="btn qedit" type="button" data-edit="${esc(q.id)}">Edit</button><button class="btn qdel" type="button" data-del="${esc(q.id)}">Delete</button></div>` : ""}</div></label>`).join("")
-    : `<div class="empty">${total ? "No questions match this filter." : "No questions in this chapter yet."}</div>`;
+    : `<div class="empty">${!total ? "No questions in this chapter yet." : !inExam ? `No ${esc(ex)} questions in this chapter yet.<br><button type="button" class="btn" id="allExams" style="margin-top:12px">Show all exams</button>` : "No questions match this filter."}</div>`;
+  const ae = $("allExams"); if (ae) ae.onclick = () => { $("fExam").value = ""; saveLast(); renderList(); };
   watchThumbs();
 }
 // Diagrams load only when their card comes on screen
