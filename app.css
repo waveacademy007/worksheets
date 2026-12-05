@@ -240,7 +240,7 @@ main#views{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-ins
 @keyframes bump{40%{transform:scale(1.35)}}
 
 /* home */
-.pickers{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.pickers{display:grid;grid-template-columns:1fr;gap:10px}
 .pick{display:flex;flex-direction:column;gap:2px;background:var(--surface);border:1.5px solid var(--line);border-radius:16px;padding:8px 12px;box-shadow:var(--shadow)}
 .pick span{font-size:.78rem;color:var(--muted);font-weight:600}
 .pick select{border:0;padding:0;background:transparent;font-weight:700;font-size:1.05rem;color:var(--navy);width:100%}

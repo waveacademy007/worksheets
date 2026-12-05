@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.5";
+import { createApi, DEMO } from "./api.js?v=4.6";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.5";
-import { SAMPLE } from "./sample-questions.js?v=4.5";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.5";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText } from "./constants.js?v=4.6";
+import { SAMPLE } from "./sample-questions.js?v=4.6";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.6";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.5";
-const APP_DATE = "18 Nov 2026";
+const APP_VERSION = "4.6";
+const APP_DATE = "5 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -390,20 +390,18 @@ const SUBJECT_ICONS = {
   _: { bg: "#eef2f6", svg: '<path d="M10 10h12a4 4 0 0 1 4 4v24a3 3 0 0 0-3-3H10zM38 10H26a4 4 0 0 0-4 4v24a3 3 0 0 1 3-3h13z" fill="#fff" stroke="#0e2a47" stroke-width="2.2" stroke-linejoin="round"/>' }
 };
 function initHome() {
-  fillSel($("fExam"), [["", "All exams"], ["CBSE", "CBSE"], ["JEE", "JEE"], ["NEET", "NEET"], ["OLYMPIAD", "OLYMPIAD"]]);
   fillSel($("fClass"), CLASSES.map(c => [String(c), "Class " + roman(c)]));
   fillSel($("fType"), TYPE_ORDER.map(k => [k, TYPES[k]]), "All types");
   fillSel($("fMarks"), [1, 2, 3, 4, 5].map(m => [String(m), m + (m === 1 ? " mark" : " marks")]), "All marks");
   fillSel($("fSrc"), SOURCES.map(x => [x, x]), "All sources");
   fillSel($("wdSrc"), SOURCES.map(x => [x, x]), "None");
-  const last = store.get("ws_last", { cls: "10", exam: "" });
-  $("fClass").value = last.cls || "10"; $("fExam").value = last.exam || "";
+  const last = store.get("ws_last", { cls: "10" });
+  $("fClass").value = last.cls || "10";
   nav.cls = +$("fClass").value;
   renderHome();
 }
 $("fClass").onchange = () => { nav.cls = +$("fClass").value; nav.subject = ""; nav.chapter = ""; saveLast(); renderSubjects(true); };
-$("fExam").onchange = () => { saveLast(); if (curView === "bank") renderList(); };
-function saveLast() { store.set("ws_last", { cls: $("fClass").value, exam: $("fExam").value }); }
+function saveLast() { store.set("ws_last", { cls: $("fClass").value }); }
 // Subjects of a class in the admin's order. Teachers don't see hidden ones; the admin sees them marked.
 const visibleChapters = (cls, subj) => {
   const has = new Set(chapterMap[cls + "|" + subj] || []);
@@ -497,9 +495,9 @@ function renderConcepts() {
 }
 $("cChips").addEventListener("click", e => { const b = e.target.closest("[data-con]"); if (!b) return; fConcept = b.dataset.con; renderList(); });
 function shown() {
-  const e = $("fExam").value, t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
+  const t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
   const mk = $("fMarks").value;
-  return usable().filter(q => (!e || (q.exam || []).includes(e)) && (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
+  return usable().filter(q => (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
     (!fConcept || (fConcept === "\u0000" ? !q.concept : sameName(q.concept, fConcept))) &&
     (!w || ((q.text || "") + " " + (q.case || "") + " " + (q.reason || "")).toLowerCase().includes(w)));
 }
