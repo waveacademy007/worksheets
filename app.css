@@ -286,6 +286,7 @@ main#views{max-width:760px;margin:0 auto;padding-left:max(16px,env(safe-area-ins
 .chap .num{width:40px;height:40px;border-radius:12px;background:var(--accent-soft);color:var(--accent-2);font-weight:800;display:grid;place-items:center;flex:none;font-variant-numeric:tabular-nums}
 .chap .nm{flex:1;min-width:0;font-weight:600;color:var(--fg);font-size:1rem}
 .chap .tk{font-size:.78rem;font-weight:700;color:var(--navy);background:var(--gold-soft);border-radius:999px;padding:2px 9px;white-space:nowrap}
+.chap.empty{opacity:.6}
 .chap .ic{color:var(--muted)}
 
 /* questions */

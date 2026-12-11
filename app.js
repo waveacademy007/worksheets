@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.8";
+import { createApi, DEMO } from "./api.js?v=4.9";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint } from "./constants.js?v=4.8";
-import { SAMPLE } from "./sample-questions.js?v=4.8";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.8";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint } from "./constants.js?v=4.9";
+import { SAMPLE } from "./sample-questions.js?v=4.9";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.9";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.8";
+const APP_VERSION = "4.9";
 const APP_DATE = "5 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -403,12 +403,22 @@ function initHome() {
 $("fClass").onchange = () => { nav.cls = +$("fClass").value; nav.subject = ""; nav.chapter = ""; saveLast(); renderSubjects(true); };
 function saveLast() { store.set("ws_last", { cls: $("fClass").value }); }
 // Subjects of a class in the admin's order. Teachers don't see hidden ones; the admin sees them marked.
+// Names in the question bank are matched loosely (case and extra spaces), like the syllabus does.
+const nameKey = x => String(x || "").trim().replace(/\s+/g, " ").toLowerCase();
+const chaptersWithQs = (cls, subj) => {
+  const has = new Set();
+  for (const [k, chs] of Object.entries(chapterMap)) { const [c, s] = k.split("|"); if (c == cls && nameKey(s) === nameKey(subj)) (chs || []).forEach(ch => has.add(nameKey(ch))); }
+  return has;
+};
+// Chapters with questions. The admin also sees syllabus chapters that have no questions yet (marked "empty"),
+// so a chapter added in Admin → Syllabus shows up straight away.
 const visibleChapters = (cls, subj) => {
-  const has = new Set(chapterMap[cls + "|" + subj] || []);
-  return chapList(cls, subj, profile.admin).filter(c => has.has(c.n));
+  const has = chaptersWithQs(cls, subj);
+  return chapList(cls, subj, profile.admin).map(c => ({ ...c, empty: !has.has(nameKey(c.n)) })).filter(c => profile.admin || !c.empty);
 };
 function subjectsFor(cls) {
-  return subjList(cls, profile.admin).map(s => ({ name: s.n, hidden: !!s.h, n: visibleChapters(cls, s.n).length }));
+  return subjList(cls, profile.admin).map(s => { const chs = visibleChapters(cls, s.n);
+    return { name: s.n, hidden: !!s.h, n: chs.filter(c => !c.empty).length, all: chs.length }; });
 }
 function renderHome() { renderPro(); renderSubjects(false); }
 function renderPro() {
@@ -428,13 +438,14 @@ function renderSubjects() {
   const list = subjectsFor(nav.cls);
   $("subjGrid").innerHTML = list.map(s => {
     const ic = SUBJECT_ICONS[s.name] || SUBJECT_ICONS._;
-    return `<button class="subj${s.n ? "" : " empty"}" data-subj="${esc(s.name)}"><span class="disc" style="background:${ic.bg}"><svg class="sv" viewBox="0 0 48 48" aria-hidden="true">${ic.svg}</svg></span>${esc(s.name)}<small>${s.hidden ? "Hidden · " : ""}${s.n ? s.n + " chapter" + (s.n === 1 ? "" : "s") : "Coming soon"}</small></button>`;
+    const label = s.n ? s.n + " chapter" + (s.n === 1 ? "" : "s") : s.all ? s.all + " chapter" + (s.all === 1 ? "" : "s") + " · no questions yet" : "Coming soon";
+    return `<button class="subj${s.n ? "" : " empty"}" data-subj="${esc(s.name)}"><span class="disc" style="background:${ic.bg}"><svg class="sv" viewBox="0 0 48 48" aria-hidden="true">${ic.svg}</svg></span>${esc(s.name)}<small>${s.hidden ? "Hidden · " : ""}${label}</small></button>`;
   }).join("") || `<div class="empty">No subjects for this class yet.${profile.admin ? " Add them in Admin → Syllabus." : ""}</div>`;
 }
 $("subjGrid").addEventListener("click", e => {
   const b = e.target.closest("[data-subj]"); if (!b) return;
   const n = visibleChapters(nav.cls, b.dataset.subj).length;
-  if (!n) { toast(profile.admin ? "No chapters yet. Add questions from Admin." : "Questions for this subject are coming soon."); return; }
+  if (!n) { toast(profile.admin ? "No chapters yet. Add them in Admin → Syllabus." : "Questions for this subject are coming soon."); return; }
   nav.subject = b.dataset.subj; nav.chapter = ""; show("chapters");
 });
 
@@ -444,7 +455,7 @@ function renderChapters() {
   const chs = visibleChapters(nav.cls, nav.subject);
   const ticked = ch => [...picked.values()].filter(q => q.cls === nav.cls && q.subject === nav.subject && q.chapter === ch).length;
   $("chList").innerHTML = chs.length ? chs.map((c, i) => { const t = ticked(c.n), k = (c.k || []).filter(x => profile.admin || !x.h).length;
-    return `<button class="chap" data-ch="${esc(c.n)}"><span class="num">${i + 1}</span><span class="nm">${esc(c.n)}${k || c.h ? `<small>${c.h ? "Hidden · " : ""}${k ? k + " concept" + (k === 1 ? "" : "s") : ""}</small>` : ""}</span>${t ? `<span class="tk">${t} ticked</span>` : ""}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`; }).join("")
+    return `<button class="chap${c.empty ? " empty" : ""}" data-ch="${esc(c.n)}"><span class="num">${i + 1}</span><span class="nm">${esc(c.n)}${k || c.h || c.empty ? `<small>${[c.h ? "Hidden" : "", c.empty ? "No questions yet" : "", k ? k + " concept" + (k === 1 ? "" : "s") : ""].filter(Boolean).join(" · ")}</small>` : ""}</span>${t ? `<span class="tk">${t} ticked</span>` : ""}<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>`; }).join("")
     : `<div class="empty">No chapters yet.</div>`;
 }
 $("chList").addEventListener("click", e => {
