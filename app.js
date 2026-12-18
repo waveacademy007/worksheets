@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=4.9";
+import { createApi, DEMO } from "./api.js?v=5.0";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint } from "./constants.js?v=4.9";
-import { SAMPLE } from "./sample-questions.js?v=4.9";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=4.9";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.0";
+import { SAMPLE } from "./sample-questions.js?v=5.0";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.0";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "4.9";
-const APP_DATE = "5 Dec 2026";
+const APP_VERSION = "5.0";
+const APP_DATE = "18 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -519,8 +519,8 @@ function renderList() {
   $("shownInfo").textContent = `${list.length} of ${total} questions`;
   $("qlist").innerHTML = list.length ? list.map(q => `<label class="q ${picked.has(q.id) ? "on" : ""}" data-id="${esc(q.id)}">
     <input type="checkbox" ${picked.has(q.id) ? "checked" : ""} aria-label="Use this question">
-    <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
-    ${q.case ? `<div class="opts">${mt(q.case)}</div>` : ""}<div>${mt(q.text).replace(/\n/g, "<br>")}</div>
+    <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${hasSImg(q) ? `<span class="chip imgchip">Sub-question pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
+    ${q.ctitle ? `<div><b>${mt(q.ctitle)}</b></div>` : ""}${q.case ? `<div class="opts">${mt(q.case)}</div>` : ""}<div>${mt(q.text).replace(/\n/g, "<br>")}</div>
     ${q.type === "AR" ? `<div class="opts">R: ${mt(q.reason)}</div>` : ""}${q.type === "TF" ? `<div class="opts">(True / False)</div>` : ""}
     ${q.hasImg ? `<img class="qthumb${imgCache[q.id] ? "" : " loading"}" data-qimg="${esc(q.id)}" alt="Diagram, tap to enlarge"${imgCache[q.id] ? ` src="${imgCache[q.id]}"` : ""}>` : ""}
     ${isMCQ(q.type) ? `<div class="opts">${(q.opts || []).map((o, i) => "abcd"[i] + ") " + mt(o)).join(" &nbsp; ")}</div>` : ""}
@@ -711,7 +711,26 @@ const dedupeNote = (r, saved) => [saved ? `${saved} saved` : "", r.merged ? `${r
 // option pictures: q.oimg = [aspect ratio or 0] × 4, pictures in imgCache["<id>_o<k>"] (or q.oimgs while not saved yet)
 const hasOImg = q => isMCQ(q.type) && Array.isArray(q.oimg) && q.oimg.some(Boolean);
 const oSrc = (q, k) => (q.oimgs && typeof q.oimgs[k] === "string" && q.oimgs[k].startsWith("data:")) ? q.oimgs[k] : imgCache[q.id + "_o" + k] || null;
-const oIdsOf = q => hasOImg(q) ? q.oimg.map((a, k) => a ? q.id + "_o" + k : null).filter(Boolean) : [];
+const oIdsOf = q => (hasOImg(q) || hasSImg(q)) ? q.oimg.map((a, k) => a ? q.id + "_o" + k : null).filter(Boolean) : [];
+// case study: sub-question pictures use the same slots (q.oimg[k], "<id>_o<k>"), k = sub-question in writing order
+const hasSImg = q => q.type === "CS" && Array.isArray(q.oimg) && q.oimg.some(Boolean);
+const sSrc = (q, k) => hasSImg(q) && q.oimg[k] ? oSrc(q, k) : null;
+// written answer for the key: a case study lists its sub-questions' answers, "(i) (b)", "(ii) 2.5 m/s" …
+const wAns = q => { if (q.type !== "CS" || String(q.ans || "").trim()) return String(q.ans || "");
+  const { items } = parseCase(q.text), A = x => x.ans ? (x.mcq && /^[abcd]$/.test(x.ans) ? `(${x.ans})` : x.ans) : "–";
+  return items.filter(it => !it.plain).map((it, i) => { let t = `(${ROMAN[i] || i + 1}) ${A(it)}`; for (let a = it.alt; a; a = a.alt) t += ` OR ${A(a)}`; return t; }).join("\n"); };
+const ROMAN = ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+// sub-questions as worksheet blocks: (i) text, its picture, its options, then OR and the other choice
+function csHTML(q) {
+  const { items } = parseCase(q.text), W = q.oimgW || 60;
+  const one = (it, lab) => `<div class="s">${lab}${mt(it.text).replace(/\n/g, "<br>")}</div>`
+    + (sSrc(q, it.k) ? `<div class="qimg"><img src="${sSrc(q, it.k)}" alt="" style="width:${W}%;aspect-ratio:${q.oimg[it.k] || 1.5}"></div>` : hasSImg(q) && q.oimg[it.k] ? `<div class="qimg"><div class="oimiss" style="width:${W}%;aspect-ratio:${q.oimg[it.k]}"></div></div>` : "")
+    + (it.mcq ? optsHTML(it.opts) : "");
+  return items.map((it, i) => { if (it.plain) return one(it, "");
+    const lab = `<b class="csn">(${ROMAN[i] || i + 1})</b> `; let h = one(it, lab);
+    for (let a = it.alt; a; a = a.alt) h += `<div class="s csor">OR</div>` + one(a, lab);
+    return h; }).join("");
+}
 // 4 in a row when the pictures are small and the option texts short, else 2 × 2
 function oLayout(q, list) { const W = q.oimgW || 60, short = list.every(o => !o || textW(plain(o)) <= 50); const per = W <= 45 && short ? 4 : 2; return { per, pct: per === 4 ? Math.min(100, W * 2) : W }; }
 function oGridHTML(q, list, lab) {
@@ -849,7 +868,8 @@ $("fbList").addEventListener("click", async e => {
 // ---- add question
 fillSel($("aType"),TYPE_ORDER.map(k=>[k,TYPES[k]]));
 function addTypeUI(){const t=$("aType").value;$("aOpts").hidden=!isMCQ(t);$("aReasonL").hidden=t!=="AR";$("aCaseL").hidden=t!=="CS";
-  $("aTextLabel").textContent=t==="AR"?"Assertion (A)":t==="CS"?"Questions on the passage (one per line)":t==="TF"?"Statement":t==="FB"?"Question (type ______ for the blank)":"Question";
+  $("aCTitleL").hidden=$("aCaseHint").hidden=t!=="CS";$("aImgLabel").textContent=t==="CS"?"Passage picture (optional)":"Diagram / image (optional)";subPicUI();
+  $("aTextLabel").textContent=t==="AR"?"Assertion (A)":t==="CS"?"Sub-questions (Q1., Q2. …)":t==="TF"?"Statement":t==="FB"?"Question (type ______ for the blank)":"Question";
   $("aAns").placeholder={MCQ:"e.g. b",MCQJ:"e.g. b",AR:"e.g. a",TF:"True or False",FB:"Word for the blank",NUM:"e.g. 9"}[t]||"Model answer (optional)";
   $("aMarks").value=DEF_MARKS[t]||1;ansPickUI();}
 // MCQ / Assertion–Reason: tick the correct option instead of typing the letter (the letter still lives in #aAns)
@@ -884,8 +904,8 @@ $("aChapter").onchange=()=>{$("aChapterNew").hidden=$("aChapter").value!==NEW;if
 $("aConcept").onchange=()=>{$("aConceptNew").hidden=$("aConcept").value!==NEW;if(!$("aConceptNew").hidden)$("aConceptNew").focus()};
 let addKeep=null;   // remember the last chapter/concept so several questions can be added in a row
 let editing=null;   // the question being edited, or null when adding a new one
-const ADD_FIELDS=["aText","aReason","aCase","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"];
-function clearAddForm(){ADD_FIELDS.forEach(i=>$(i).value="");$("aSrcRows").innerHTML="";aImg=null;$("aImgW").value="70";aImgUI();$("aErr").textContent="";$("aImgMsg").textContent="";$("aPasteNote").hidden=true;aOImg=[null,null,null,null];$("aOW").value="60";oImgUI()}
+const ADD_FIELDS=["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"];
+function clearAddForm(){ADD_FIELDS.forEach(i=>$(i).value="");$("aSrcRows").innerHTML="";aImg=null;$("aImgW").value="70";aImgUI();$("aErr").textContent="";$("aImgMsg").textContent="";$("aPasteNote").hidden=true;aOImg=[null,null,null,null];$("aOW").value="60";oImgUI();aSImg=[];subPicUI()}
 function addMode(isEdit){$("addTitle").textContent=isEdit?"Edit question":"Add a question";$("addSave").textContent=isEdit?"Save changes":"Save question"}
 $("addOpen").onclick=()=>{if(editing){editing=null;clearAddForm();setEx("aExam",["CBSE"])}addMode(false);$("addModal").hidden=false;
   const k=addKeep&&(!nav.chapter||(addKeep.cls===nav.cls&&addKeep.subject===nav.subject&&addKeep.chapter===nav.chapter))?addKeep:{cls:nav.cls||10,subject:nav.subject,chapter:nav.chapter,concept:fConcept&&fConcept!=="\u0000"?fConcept:""};
@@ -940,6 +960,31 @@ $("aOpts").addEventListener("click",async e=>{const b=e.target.closest("[data-op
     try{for(const it of await navigator.clipboard.read()){const t=it.types.find(x=>x.startsWith("image/"));if(t){oImgFrom(k,await it.getType(t));return}}$("aErr").textContent="No picture is copied."}
     catch(err){$("aErr").textContent="Paste was not allowed. Click in the option box and press Ctrl + V."}}});
 $("aOW").addEventListener("input",()=>{$("aOWVal").textContent=$("aOW").value+"%"});
+// ---- case study: a picture for each sub-question, aSImg[k] = {src, ar, existing}; k as in parseCase
+var aSImg=[];
+function subPicUI(){const on=$("aType").value==="CS";$("aSubPics").hidden=!on;if(!on)return;
+  const {items}=parseCase($("aText").value);const rows=[];
+  items.forEach((it,i)=>{for(let x=it,first=true;x;x=x.alt,first=false)rows.push({x,lab:it.plain?`Line ${i+1}`:`Q${x.n}${first?"":" (OR)"}`})});
+  const extra=aSImg.map((o,k)=>o&&k>=rows.length?k:-1).filter(k=>k>=0);   // pictures whose sub-question was deleted from the text
+  $("aSubPicList").innerHTML=rows.length||extra.length?[...rows.map(r=>({k:r.x.k,lab:r.lab,txt:plain(r.x.text)+(r.x.pic&&!aSImg[r.x.k]?" · [Diagram] – add its picture":"")})),...extra.map(k=>({k,lab:"No question",txt:"This picture's sub-question is gone. Remove it or add the question back."}))]
+    .map(r=>{const o=aSImg[r.k];return `<div class="sprow" data-k="${r.k}"><b>${esc(r.lab)}</b><span class="sptxt">${esc(r.txt)}</span><span class="btn sm filebtn">${o?"Change":"+ Image"}<input type="file" accept="image/*" data-sin="${r.k}" aria-label="Picture for ${esc(r.lab)}"></span><button class="btn sm" type="button" data-sp="paste">Paste</button>${o?`<img class="othumb" src="${o.src}" alt="${esc(r.lab)} picture"><button class="btn sm" type="button" data-sp="crop">Crop</button><button class="btn sm" type="button" data-sp="del" aria-label="Remove picture">✕</button>`:""}</div>`}).join("")
+    :`<span class="muted">Write Q1., Q2. … above to add a picture to a sub-question.</span>`}
+$("aText").addEventListener("input",()=>{if($("aType").value!=="CS")return;clearTimeout(subPicUI.t);subPicUI.t=setTimeout(subPicUI,300)});
+async function sImgFrom(k,blob){const url=URL.createObjectURL(blob);
+  try{const c=await imgCanvas(url);dcOpen(c,out=>{aSImg[k]=out;subPicUI()})}catch(e){$("aErr").textContent="Could not open that picture. Use JPG or PNG."}finally{URL.revokeObjectURL(url)}}
+$("aSubPicList").addEventListener("change",e=>{const k=e.target.dataset.sin;if(k==null)return;const f=e.target.files&&e.target.files[0];setTimeout(()=>{e.target.value=""},0);if(f)sImgFrom(+k,f)});
+$("aSubPicList").addEventListener("click",async e=>{const b=e.target.closest("[data-sp]");if(!b)return;const k=+b.closest(".sprow").dataset.k;
+  if(b.dataset.sp==="del"){aSImg[k]=null;subPicUI();return}
+  if(b.dataset.sp==="crop"&&aSImg[k]){try{dcOpen(await imgCanvas(aSImg[k].src),out=>{aSImg[k]=out;subPicUI()})}catch(err){}return}
+  if(b.dataset.sp==="paste"){if(!navigator.clipboard||!navigator.clipboard.read){$("aErr").textContent="This browser cannot paste from this button. Use + Image.";return}
+    try{for(const it of await navigator.clipboard.read()){const t=it.types.find(x=>x.startsWith("image/"));if(t){sImgFrom(k,await it.getType(t));return}}$("aErr").textContent="No picture is copied."}
+    catch(err){$("aErr").textContent="Paste was not allowed. Use + Image."}}});
+// a whole case study pasted into the question box: "Case Study: …" … "End Case Study"
+function fillCaseBlock(cb){$("aType").value="CS";addTypeUI();
+  $("aCTitle").value=cb.title;$("aCase").value=cb.passage;$("aText").value=cb.subs;subPicUI();
+  const n=caseSlots(parseCase(cb.subs).items).length;
+  if(cb.pic&&!aImg)$("aImgMsg").textContent="The passage has a [Diagram] line – add its picture with Add image.";
+  toast(`Case study filled: ${n} sub-question${n===1?"":"s"}`)}
 // ---- diagram crop: a rectangle with four corner handles (values are 0–1 of the picture)
 const dc={c:null,cb:null,r:{x:0,y:0,w:1,h:1}};
 function dcOpen(canvas,cb,max=900){dc.max=max;dc.c=canvas;dc.cb=cb;dc.r={x:0,y:0,w:1,h:1};$("dcImg").src=canvas.toDataURL("image/jpeg",0.9);$("dcModal").hidden=false;dcDraw()}
@@ -967,7 +1012,7 @@ async function openEdit(q){
   $("aType").value=q.type;addTypeUI();
   setEx("aExam",q.exam||[]);$("aClass").value=String(q.cls);
   addFill(0,{subject:q.subject,chapter:q.chapter,concept:q.concept||""});
-  $("aMarks").value=q.marks??"";$("aText").value=q.text||"";$("aReason").value=q.reason||"";$("aCase").value=q.case||"";$("aAns").value=q.ans||"";
+  $("aMarks").value=q.marks??"";$("aText").value=q.text||"";$("aReason").value=q.reason||"";$("aCase").value=q.case||"";$("aCTitle").value=q.ctitle||"";$("aAns").value=q.ans||"";
   if(isMCQ(q.type))(q.opts||[]).forEach((o,i)=>{if(i<4)$("aO"+i).value=o});ansPickUI();
   (q.src||[]).forEach(x=>srcRow(x.s,x.y));
   $("aImgW").value=String(q.imgW||70);aImgWUI();
@@ -977,6 +1022,10 @@ async function openEdit(q){
     if(need.length){try{Object.assign(imgCache,await api.images(need))}catch(e){}}
     if(editing!==q)return;
     aOImg=q.oimg.map((a,k)=>a?{src:imgCache[q.id+"_o"+k]||"",ar:a,existing:true}:null);oImgUI()}
+  if(hasSImg(q)){const ids=oIdsOf(q),need=ids.filter(x=>!imgCache[x]);
+    if(need.length){try{Object.assign(imgCache,await api.images(need))}catch(e){}}
+    if(editing!==q)return;
+    aSImg=q.oimg.map((a,k)=>a?{src:imgCache[q.id+"_o"+k]||"",ar:a,existing:true}:null);subPicUI()}
   if(q.hasImg){$("aImgMsg").textContent="Loading diagram…";
     try{if(!imgCache[q.id])Object.assign(imgCache,await api.images([q.id]));}catch(e){}
     if(editing!==q)return;
@@ -995,11 +1044,15 @@ $("addSave").onclick=async()=>{
   if(t==="AR"&&!$("aReason").value.trim()){$("aErr").textContent="Write the Reason (R).";return}
   const q={exam:getEx("aExam"),cls:+$("aClass").value,subject:$("aSubject").value,chapter,type:t,text,ans:t==="TF"?tfAns($("aAns").value.trim()):$("aAns").value.trim(),marks:+$("aMarks").value||1};
   if(!q.exam.length)q.exam=["CBSE"];
-  if(isMCQ(t))q.opts=opts; if(t==="AR"){q.opts=AR_OPTS;q.reason=$("aReason").value.trim()} if(t==="CS")q.case=$("aCase").value.trim();
+  if(isMCQ(t))q.opts=opts; if(t==="AR"){q.opts=AR_OPTS;q.reason=$("aReason").value.trim()} if(t==="CS"){q.case=$("aCase").value.trim();if($("aCTitle").value.trim())q.ctitle=$("aCTitle").value.trim()}
   if(concept)q.concept=concept;
   if(aImg){q.img=aImg.src;q.imgAR=aImg.ar;q.imgW=+$("aImgW").value}
   if(isMCQ(t)&&aOImg.some(Boolean)){q.oimg=aOImg.map(o=>o?+o.ar.toFixed(4):0);q.oimgs=aOImg.map(o=>o?(o.existing?"keep":o.src):null);q.oimgW=+$("aOW").value}
-  else if(editing&&editing.oimg)q.oimgs=[null,null,null,null];          // pictures removed
+  else if(t==="CS"&&aSImg.some(Boolean)){const n=caseSlots(parseCase(text).items).length,m=Math.max(n,(editing&&editing.oimg||[]).length);
+    const keep=[...Array(m)].map((_,k)=>k<n?aSImg[k]||null:null);   // a picture whose sub-question was deleted goes too
+    if(keep.some(Boolean)){q.oimg=keep.map(o=>o?+o.ar.toFixed(4):0).slice(0,n);q.oimgs=keep.map(o=>o?(o.existing?"keep":o.src):null);q.oimgW=60}
+    else if(editing&&editing.oimg)q.oimgs=keep}
+  else if(editing&&editing.oimg)q.oimgs=[...Array(Math.max(4,editing.oimg.length))].map(()=>null);          // pictures removed
   const qsrc=readSrcRows();if(qsrc.length)q.src=qsrc;
   // look for the same / similar question in this chapter first
   $("addSave").disabled=true;$("aErr").textContent="Checking for similar questions…";
@@ -1017,7 +1070,7 @@ $("addSave").onclick=async()=>{
   $("addSave").disabled=true;$("aErr").textContent="Saving…";
   try{await saveToBank(d.keep)}catch(err){$("aErr").textContent="Could not save. Check your internet and try again.";$("addSave").disabled=false;return}
   $("addSave").disabled=false;
-  ["aText","aReason","aCase","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"].forEach(i=>$(i).value="");
+  ["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"].forEach(i=>$(i).value="");aSImg=[];subPicUI();
   addKeep={cls:q.cls,subject:q.subject,chapter:q.chapter,concept:q.concept||""};$("aSrcRows").innerHTML="";aImg=null;aImgUI();$("aErr").textContent="";$("addModal").hidden=true;
   toast(r.deleted||r.merged?"Question saved · "+dedupeNote(r,0):"Question saved to the bank");
 };
@@ -1273,6 +1326,16 @@ function parseWord(paras){
   const addOpt=(L,t)=>{if(!cur)return;const i="abcd".indexOf(L.toLowerCase());if(i<0)return;cur.opts[i]=(t||"").trim();last="opt"+i};
   const keyPairs=t=>{let m,re=/(?:Q\.?\s*)?(\d{1,3})\s*[.)\-:–]?\s*\(?([a-dA-D])\)?(?![a-z])/g,found=0;while((m=re.exec(t))){key[+m[1]]=m[2].toLowerCase();found++}return found};
   const OPT_SPLIT=/(?:^|\s)\(?([a-dA-D])\)\s*|(?:^|\t|\s{2,})([a-dA-D])[.)]\s+/g;
+  // "Case Study: title" … "End Case Study": one case study question with its passage, sub-questions and their pictures
+  let cs=null;
+  const caseLine=(p,t)=>{
+    if(/^end\s*(of\s*)?case\s*study\b/i.test(t)){cs=null;cur=null;return}
+    if(p.list&&t&&!isCaseSub(t)&&!/^\(?[a-dA-D]\)/.test(t)){if(/decimal/i.test(p.list.fmt)){t=`Q${++cs.autoN}. ${t}`;cs.optN=0}else if(/letter/i.test(p.list.fmt))t=`(${"abcd"[Math.min(3,cs.optN++)]}) ${t}`}
+    if(!cs.inSubs&&isCaseSub(t))cs.inSubs=true;
+    if(!cs.inSubs){if(t&&!isCasePic(t))cs.passage.push(t);cur.imgs.push(...p.imgs);return}
+    if(isCaseSub(t)){cs.slot++;cs.optN=0}
+    if(t)cs.subs.push(t);
+    if(p.imgs.length){if(cs.slot<0)cur.imgs.push(...p.imgs);else if(!cs.simgs[cs.slot])cs.simgs[cs.slot]=p.imgs[0]}};
   for(const p of paras){
     if(p.table){const t=p.table;
       if(t.length>=2&&/^q/i.test(t[0][0]||"")&&/^ans/i.test(t[1][0]||"")){for(let r=0;r+1<t.length;r+=2)t[r].forEach((v,i)=>{const n=parseInt(v,10),a=(t[r+1][i]||"").trim().toLowerCase().replace(/[()]/g,"");if(n&&/^[a-d]$/.test(a))key[n]=a});p.skipCells=true}
@@ -1287,6 +1350,9 @@ function parseWord(paras){
     if(p.header)continue;
     if(/^(answer\s*key|answers|answer\s*sheet|solutions?)\s*[:\-]?\s*$/i.test(t)){inKey=true;continue}
     if(inKey){keyPairs(t);continue}
+    if(cs){caseLine(p,t);continue}
+    const ch=t.match(/^case\s*study\b\s*(?:\d+\s*)?[:.\-–]?\s*(.*)$/i);
+    if(ch&&!/^case\s*study\s*(based|questions?)\b/i.test(t)){startQ("");cs=cur.cs={title:ch[1].trim(),passage:[],subs:[],simgs:[],slot:-1,inSubs:false,autoN:0,optN:0};cur.imgs.push(...p.imgs);continue}
     // answer line inside a question
     const am=t.match(/^(?:ans(?:wer)?|correct\s*option)\s*[.:\-–]\s*(.*)$/i);
     if(am){if(cur){const a=am[1].trim();const l=a.match(/^\(?([a-dA-D])\)?(?:\W|$)/);cur.ans=l?l[1].toLowerCase():a;last="ans"}continue}
@@ -1322,6 +1388,9 @@ function parseWord(paras){
   }
   // finalise
   const res=qs.map((q,ix)=>{const n=ix+1;let type,text=q.lines.join("\n").trim(),issues=[],passage="";
+    if(q.cs){const c=q.cs,subs=c.subs.join("\n"),slots=caseSlots(parseCase(subs).items).length,iss=[];
+      if(!c.passage.length)iss.push("passage is empty");if(!slots)iss.push("no sub-questions (Q1., Q2. …) found");
+      return {n,type:"CS",type0:"CS",text:subs,opts:[],oimgs:c.simgs.some(Boolean)?[...Array(slots)].map((_,k)=>c.simgs[k]||null):null,reason:"",passage:c.passage.join("\n"),ctitle:c.title,ans:"",img:q.imgs[0]||null,issues:iss,use:!!slots,src:q.src,marks:DEF_MARKS.CS}}
     if(q.assert||(/assertion/i.test(text)&&q.reason)){type="AR";text=q.assert||text.replace(/^.*?assertion\s*(?:\(A\))?\s*[:\-–]\s*/is,"")}
     else if([0,1,2,3].filter(i=>q.opts[i]||q.oimgs[i]).length>=2)type=[...q.src,...parseSources((text.match(/[\[(]([^\[\]()]{3,60})[\])]\s*$/)||[])[1]||"")].some(x=>/^(JEE|NEET)/.test(x.s))?"MCQJ":"MCQ";
     else if(/read the (following )?(passage|case|paragraph|text|source)|case\s*study|case\s*based/i.test(text)){type="CS";
@@ -1368,10 +1437,11 @@ function wdRender(){const {qs}=wdData;
     <label class="check"><input type="checkbox" data-i="${i}" class="wdUse" ${q.use?"checked":""}> <b>Q${q.n}</b></label>
     <select data-i="${i}" class="wdType" aria-label="Question type">${TYPE_ORDER.map(k=>`<option value="${k}" ${k===q.type?"selected":""}>${TYPES[k]}</option>`).join("")}</select>
     <select data-i="${i}" class="wdCon" aria-label="Concept for Q${q.n}"><option value="">Concept: same as above</option><option value="\u0000" ${q.concept==="\u0000"?"selected":""}>No concept</option>${cons.map(c=>`<option value="${esc(c)}" ${q.concept===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
-    <div class="wtxt">${q.passage?`<div class="opts">${esc(q.passage).slice(0,160)}…</div>`:""}${mt(q.type==="AR"?"A: "+q.text:q.text).replace(/\n/g,"<br>")}
+    <div class="wtxt">${q.ctitle?`<b>${esc(q.ctitle)}</b><br>`:""}${q.passage?`<div class="opts">${esc(q.passage).slice(0,160)}…</div>`:""}${mt(q.type==="AR"?"A: "+q.text:q.text).replace(/\n/g,"<br>")}
       ${q.type==="AR"?`<div class="opts">R: ${mt(q.reason)}</div>`:""}
       ${isMCQ(q.type)?`<div class="opts">${q.opts.map((o,j)=>"abcd"[j]+") "+(o?mt(o):q.oimgs&&q.oimgs[j]?"":"<i>missing</i>")+(q.oimgs&&q.oimgs[j]?`<img class="wothumb" src="${q.oimgs[j].src}" alt="Option ${"abcd"[j]} picture">`:"")).join(" &nbsp; ")}</div>`:""}
       ${q.img?`<img class="qthumb" src="${q.img.src}" alt="Diagram">`:""}
+      ${q.type==="CS"&&q.oimgs&&q.oimgs.some(Boolean)?`<div class="opts">Sub-question pictures: ${q.oimgs.map(x=>x?`<img class="wothumb" src="${x.src}" alt="">`:"").join(" ")}</div>`:""}
       <div class="opts">${q.marks?`<span class="chip">${q.marks} mark${q.marks==1?"":"s"}</span> `:""}${q.src&&q.src.length?`<span class="chip srcchip">${esc(srcText(q))}</span> `:""}Answer: <b>${mt(q.ans||"–")}</b>${q.issues.length?` · <span style="color:var(--warn)">${esc(q.issues.join(", "))}</span>`:""}</div></div></div>`).join("")||`<div class="empty">No numbered questions were found. Questions should start with Q1., 1. or Word's own numbering.</div>`;
   $("wdGo").disabled=!qs.some(q=>q.use);
 }
@@ -1400,13 +1470,14 @@ $("wdGo").onclick=async()=>{const cls=+$("wdCls").value,subject=$("wdSubject").v
   if(!chapter){$("wdMsg").textContent="Choose a chapter, or type the new chapter's name.";return}
   const exam=getEx("wdExam");
   const add=wdData.qs.filter(q=>q.use).map((q,k)=>{const o={exam:exam.length?exam:["CBSE"],cls,subject,chapter,type:q.type,text:q.text,ans:q.type==="TF"?tfAns(q.ans):q.ans,marks:q.marks&&q.type===q.type0?q.marks:DEF_MARKS[q.type]||1};
-    if(isMCQ(q.type))o.opts=q.opts.map(x=>x||"");if(q.type==="AR"){o.opts=AR_OPTS;o.reason=q.reason||""}if(q.type==="CS")o.case=q.passage||"";
+    if(isMCQ(q.type))o.opts=q.opts.map(x=>x||"");if(q.type==="AR"){o.opts=AR_OPTS;o.reason=q.reason||""}if(q.type==="CS"){o.case=q.passage||"";if(q.ctitle)o.ctitle=q.ctitle}
     if(q.img){o.img=q.img.src;o.imgAR=q.img.ar;o.imgW=70}
+    if(q.type==="CS"&&q.oimgs&&q.oimgs.some(Boolean)){o.oimg=q.oimgs.map(x=>x?+x.ar.toFixed(4):0);o.oimgs=q.oimgs.map(x=>x?x.src:null);o.oimgW=60}
     if(isMCQ(q.type)&&q.oimgs&&q.oimgs.some(Boolean)){o.oimg=q.oimgs.map(x=>x?+x.ar.toFixed(4):0);o.oimgs=q.oimgs.map(x=>x?x.src:null);o.oimgW=60}
     const common=$("wdSrc").value?[{s:$("wdSrc").value,y:/^(19|20)\d{2}$/.test($("wdYear").value.trim())?$("wdYear").value.trim():""}]:[];
     const sr=q.src&&q.src.length?q.src:common;if(sr.length)o.src=sr;
     const con=q.concept==="\u0000"?"":q.concept||topCon;if(con)o.concept=con;return o});
-  for(const o of add)if(o.oimgs)o.oimgs=await Promise.all(o.oimgs.map(d=>d?shrinkData(d,OPT_PX):null));   // option pictures: 500 px
+  for(const o of add)if(o.oimgs)o.oimgs=await Promise.all(o.oimgs.map(d=>d?shrinkData(d,o.type==="CS"?900:OPT_PX):null));   // option pictures: 500 px, case study sub-question pictures: 900 px
   const b=$("wdGo");b.disabled=true;$("wdMsg").textContent="Checking for similar questions…";
   try{const d=await dedupe(add);if(!d){$("wdMsg").textContent="Import cancelled. Nothing was changed.";return}
     const r=await applyDedupe(d);$("wdMsg").textContent="Saving to the question bank…";
@@ -1521,7 +1592,7 @@ function qHTML(q,n){
   else if(q.type==="AR")b=`<div class="s ar">${mk}<b>Assertion (A):</b> ${mt(q.text)}</div><div class="s ar"><b>Reason (R):</b> ${mt(q.reason)}</div>`+optsHTML(AR_OPTS)+st;
   else if(q.type==="TF")b=`<div class="s">${mk}${mt(q.text)} (True / False)</div>`+st;
   else if(q.type!=="CS")b=`<div class="s">${mk}${mt(q.text)}</div>`+st;   // other types
-  else if(q.type==="CS")b=`<div class="s">${mk}Read the passage and answer the questions that follow.</div><div class="case">${mt(q.case)}</div>`+q.text.split("\n").filter(Boolean).map(t=>`<div class="s">${mt(t)}</div>`).join("")+st;
+  else if(q.type==="CS")b=`<div class="s">${mk}${q.ctitle?`<b>${mt(q.ctitle)}</b><br>`:""}Read the passage and answer the questions that follow.</div><div class="case">${mt(q.case).replace(/\n/g,"<br>")}</div>`+csHTML(q)+st;
   if(q.img){const im=`<div class="qimg"><img src="${q.img}" alt="" style="width:${effW(q)}%;aspect-ratio:${q.imgAR||1.5}"></div>`;
     const tmp=document.createElement("div");tmp.innerHTML=b;const kids=[...tmp.children];
     const after=q.type==="AR"?kids[1]:q.type==="CS"?kids[1]:kids[0];
@@ -1595,7 +1666,7 @@ function build(){
       }
       for(const x of wr){
         const d=document.createElement("div");d.className="ws-q wans";
-        d.innerHTML=`<span class="n">Q${x.n}.</span><div class="qc">${String(x.q.ans||"–").split("\n").map(l=>`<div class="s">${mt(l)}</div>`).join("")}</div>`;
+        d.innerHTML=`<span class="n">Q${x.n}.</span><div class="qc">${String(wAns(x.q)||"–").split("\n").map(l=>`<div class="s">${mt(l)}</div>`).join("")}</div>`;
         items.push(d);
       }
     }
@@ -2135,6 +2206,12 @@ function parsePasted(raw) {
 }
 let pasteUndo = null;
 $("aText").addEventListener("paste", e => {
+  const clip = (e.clipboardData && e.clipboardData.getData("text/plain")) || "";
+  if (parseCaseBlock(clip)) {                          // a whole case study block
+    const already = e.defaultPrevented; if (!already) e.preventDefault();
+    setTimeout(() => { const cb = (already && parseCaseBlock($("aText").value)) || parseCaseBlock(clip); if (cb) fillCaseBlock(cb); }, 0);
+    return;
+  }
   if ($("aType").value === "CS") return;
   const before = { text: $("aText").value, opts: [0, 1, 2, 3].map(i => $("aO" + i).value), type: $("aType").value, marks: $("aMarks").value, ans: $("aAns").value,
     reason: $("aReason").value, src: readSrcRows(), exam: getEx("aExam") };
@@ -2183,14 +2260,14 @@ Rules:
 - type: MCQ (4 options), MCQJ (4 options and the source is JEE or NEET), FB (fill in the blank, no options), TF (true/false), AR (assertion and reason), GR (give reason), NUM (numerical answer, no options, JEE style), M1/VSA/SA/LA (written answer of 1/2/3/5 marks), PR (prove/show that), CS (case study with a passage).
 - options: the option texts only, without "(a)", "A." labels, in order.
 - For AR: "text" is the Assertion only and "reason" is the Reason; options can be empty.
-- For CS: "passage" is the passage, "text" the sub-questions one per line.
+- For CS: "passage" is the passage (and "title" its heading if printed); "text" holds all the sub-questions, each starting on a new line with "Q1.", "Q2." …; a sub-question's options go on their own lines as "(a) …" to "(d) …", its printed answer on a line "Answer: …", and a line "[Diagram]" right under a sub-question that has its own figure. When a sub-question has an internal choice, put a line "OR" and then the other choice with the same number. Options of sub-questions stay inside "text", not in "options".
 - source: exam and year if printed, e.g. "JEE Main 2023" or "NEET 2021". topic: the topic or concept tag if printed.
 - answer: only if the answer is printed in the photo (MCQ/AR: the letter a, b, c or d; TF: True or False; otherwise the answer text). SOLVE_RULE
 - figure_box: if the question has a diagram or figure, its box in the photo as [ymin, xmin, ymax, xmax] on a 0-1000 scale; otherwise an empty list. Do not include the options' pictures in it.
 - option_boxes: only when the options are (or contain) pictures/graphs/diagrams: one box per option in order a, b, c, d, each [ymin, xmin, ymax, xmax] on a 0-1000 scale around that option's picture only (not its label); use [] for an option without a picture. If no option has a picture, return an empty list. For a picture-only option, its text in "options" is "".
 - If no question is visible, return an empty list.`;
 const PH_SCHEMA = { type: "OBJECT", properties: { questions: { type: "ARRAY", items: { type: "OBJECT", properties: {
-  type: { type: "STRING", enum: PH_TYPES }, text: { type: "STRING" }, reason: { type: "STRING" }, passage: { type: "STRING" },
+  type: { type: "STRING", enum: PH_TYPES }, text: { type: "STRING" }, reason: { type: "STRING" }, passage: { type: "STRING" }, title: { type: "STRING" },
   options: { type: "ARRAY", items: { type: "STRING" } }, answer: { type: "STRING" }, answer_by_ai: { type: "BOOLEAN" },
   source: { type: "STRING" }, topic: { type: "STRING" }, marks: { type: "INTEGER" }, figure_box: { type: "ARRAY", items: { type: "INTEGER" } },
   option_boxes: { type: "ARRAY", items: { type: "ARRAY", items: { type: "INTEGER" } } } },
@@ -2273,7 +2350,7 @@ function phToReview(g, canvas, n) {
   if (type === "TF") ans = tfAns(ans);
   if (isMCQ(type)) { while (opts.length < 4) opts.push(""); if (opts.slice(0, 4).some((o, k) => !o && !oimgs[k])) issues.push("fewer than 4 options"); }
   if (ans && g.answer_by_ai) issues.push("answer worked out by AI – check it");
-  return { n, type, type0: type, text: String(g.text || "").trim(), opts: isMCQ(type) ? opts.slice(0, 4) : [], reason: String(g.reason || "").trim(), passage: String(g.passage || "").trim(),
+  return { n, type, type0: type, text: String(g.text || "").trim(), opts: isMCQ(type) ? opts.slice(0, 4) : [], reason: String(g.reason || "").trim(), passage: String(g.passage || "").trim(), ctitle: type === "CS" ? String(g.title || "").trim() : "",
     ans, img: phCrop(canvas, g.figure_box), oimgs: isMCQ(type) && withPic ? oimgs : null, issues, use: !!String(g.text || "").trim(), src, marks: +g.marks || DEF_MARKS[type], topic: String(g.topic || "").trim() };
 }
 $("phFiles").addEventListener("change", async e => {
@@ -2396,14 +2473,21 @@ async function toPng(src) {
   });
 }
 // A question as a list of blocks. Text blocks carry their own indent; options may sit two per row.
-function pptBlocks(q, n, imgPng) {
+function pptBlocks(q, n, imgPng, subPng = {}) {
   const B = [];
   const T = (text, o = {}) => B.push({ k: "text", text, ...o });
   if (q.type === "AR") { T(q.text, { label: `Q${n}`, pre: "Assertion (A): " }); T(q.reason || "", { pre: "Reason (R): " }); }
-  else if (q.type === "CS") { T("Read the passage and answer the questions that follow.", { label: `Q${n}` }); T(q.case || "", { passage: true }); }
+  else if (q.type === "CS") { T((q.ctitle ? q.ctitle + "\n" : "") + "Read the passage and answer the questions that follow.", { label: `Q${n}` }); T(q.case || "", { passage: true }); }
   else T(q.text + (q.type === "TF" ? " (True / False)" : ""), { label: `Q${n}` });
   if (imgPng) B.push({ k: "img", pct: effW(q), ...imgPng });
-  if (q.type === "CS") (q.text || "").split("\n").filter(Boolean).forEach(t => T(t));
+  if (q.type === "CS") parseCase(q.text).items.forEach((it, i) => {
+    for (let x = it, first = true; x; x = x.alt, first = false) {
+      if (!first) T("OR");
+      T(x.text, { pre: it.plain ? "" : `(${ROMAN[i] || i + 1}) ` });
+      if (subPng[x.k]) B.push({ k: "img", pct: q.oimgW || 60, ...subPng[x.k] });
+      if (x.mcq) x.opts.forEach((o, j) => B.push({ k: "opt", label: "abcd"[j] + ")", text: o || "", optIndex: j, optCount: 4, all: x.opts }));
+    }
+  });
   if (hasOImg(q)) B.push({ k: "ogrid", html: oGridHTML(q, q.opts || [], "color:#F4AE22;font-weight:700").join(""), opts: q.opts || [] });
   else if (isMCQ(q.type) || q.type === "AR") {
     const opts = q.type === "AR" ? AR_OPTS : (q.opts || []);
@@ -2563,13 +2647,27 @@ async function makeTestDocx() {
     const cx = Math.round(wIn * EMU), cy = Math.round(wIn / (ar || 1.5) * EMU);
     return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${id}" name="Picture ${id}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${id}" name="${name}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
   }
+  // Case study, in the paste format of the test app:
+  // "Case Study: title", passage picture, passage, Q1 … (each with its own picture / options / answer), "OR", "End Case Study"
+  function csDocx(q, n) {
+    body.push(para(run(`Case Study${q.ctitle ? ": " + q.ctitle : ""}`, true)));
+    const mainImg = q.hasImg && imgCache[q.id];
+    if (mainImg) { body.push(para(run("[Diagram: passage picture]"))); body.push(para(pic(mainImg, q.imgAR, Math.max(1.2, Math.min(5.5, 5.5 * effW(q) / 100))))); }
+    String(q.case || "").split("\n").forEach(l => body.push(para(run(l))));
+    const { items } = parseCase(q.text);
+    const one = (x, num) => { const src = sSrc(q, x.k), lines = caseItemText(x.plain ? { ...x, text: x.text.replace(/^\(?(?:[ivx]+|\d+)[.)]\s*/i, "") } : x, num, !!src || x.pic).split("\n");
+      lines.forEach(l => { body.push(para(run(l)));
+        if (/^\[Diagram/.test(l) && src) body.push(para(pic(src, q.oimg[x.k], Math.min(4.5, 5.5 * (q.oimgW || 60) / 100)))); }); };
+    items.forEach((it, i) => { for (let x = it, first = true; x; x = x.alt, first = false) { if (!first) body.push(para(run("OR"))); one(x, i + 1); } });
+    body.push(para(run("End Case Study")));
+  }
   const chapters = [...new Set(qs.map(q => q.chapter))];
   const title = `${(settings.cls || "").replace(/\s*_\s*/g, " ").trim()}${settings.cls ? ": " : ""}${settings.topic || chapters.join(", ")}`;
   const body = [para(run(title, true))];
   qs.forEach((q, i) => {
     const n = i + 1; let text = q.text || "";
+    if (q.type === "CS") { csDocx(q, n); return; }
     if (q.type === "AR") text = `Assertion (A): ${q.text}\nReason (R): ${q.reason || ""}`;
-    else if (q.type === "CS") text = `Read the passage and answer the questions that follow.\n${q.case || ""}\n${q.text}`;
     body.push(para(run(`${n}. ${text}`)));
     if (q.hasImg && imgCache[q.id]) body.push(para(pic(imgCache[q.id], q.imgAR, Math.max(1.2, Math.min(5.5, 5.5 * effW(q) / 100)))));
     let opts = null, ans = String(q.ans || "").trim();
@@ -2628,7 +2726,8 @@ async function makePpt(opts) {
     const q = qs[i], n = i + 1;
     const img = q.img || (q.hasImg ? imgCache[q.id] : null);
     const png = img ? await toPng(img) : null;
-    const { pages, pt, w } = fitQuestion(pptBlocks(q, n, png));
+    const subPng = {}; if (hasSImg(q)) for (let k = 0; k < q.oimg.length; k++) { const src = sSrc(q, k); if (src) subPng[k] = await toPng(src); }
+    const { pages, pt, w } = fitQuestion(pptBlocks(q, n, png, subPng));
     const x0 = PPT.W - RIGHT_PAD - w;
     for (let pi = 0; pi < pages.length; pi++) {
       const items = pages[pi];
@@ -2700,7 +2799,7 @@ async function makePpt(opts) {
     if (written.length) {
       // written answers: "Q5." in gold, the answer beside it, as many as fit on each slide
       const pt = 20, LW = 0.9, TW = PPT.W - 1.2 - LW, lh = lineH(pt);
-      const blocks = written.map(x => ({ n: x.n, lines: wrapLines(plain(x.q.ans || "–"), pt, TW) }));
+      const blocks = written.map(x => ({ n: x.n, lines: wrapLines(plain(wAns(x.q) || "–"), pt, TW) }));
       let s = null, y = 0;
       const page = () => { s = pptx.addSlide(); pptChrome(pptx, s, "Answers", `${written.length} written`, logo); y = BODY_TOP; };
       for (const b of blocks) {

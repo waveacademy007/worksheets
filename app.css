@@ -645,3 +645,10 @@ input[type=range]{width:100%;accent-color:var(--accent);padding:0;border:0;backg
 .urow.blocked{background:#fff5f4}
 .urow.blocked .uinfo b{color:#7a271a}
 .btn.warnbtn{color:#b54708;border-color:#f3c48b}
+/* case study: OR between a sub-question and its other choice; a sub-question picture not loaded yet */
+.ws-q .csor{text-align:center;font-weight:700;margin:3px 0}
+.ws-q .qimg .oimiss{display:inline-block}
+.subpics{display:grid;gap:6px;margin-top:4px;text-transform:none;letter-spacing:0;font-weight:400}
+.subpics .sprow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.subpics .sprow > b{min-width:64px}
+.subpics .sptxt{flex:1 1 160px;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
