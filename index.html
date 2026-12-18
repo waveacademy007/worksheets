@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
-<link rel="stylesheet" href="app.css?v=4.9">
+<link rel="stylesheet" href="app.css?v=5.0">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -450,11 +450,16 @@
         <label class="f">Concept<select id="aConcept"></select><input type="text" id="aConceptNew" placeholder="New concept name" hidden></label>
         <label class="f">Marks<input type="text" id="aMarks" value="1"></label>
       </div>
+      <label class="f" id="aCTitleL" hidden>Case study title (optional)<input type="text" id="aCTitle"></label>
       <label class="f" id="aCaseL" hidden>Case passage<textarea id="aCase"></textarea></label>
       <label class="f"><span id="aTextLabel">Question</span><textarea id="aText"></textarea></label>
+      <p class="note" id="aCaseHint" hidden>Write each sub-question as <b>Q1.</b>, <b>Q2.</b> … Under it you can add options <b>(a)</b> to <b>(d)</b>, an <b>Answer:</b> line and a <b>[Diagram: …]</b> line. Put <b>OR</b> on its own line between a sub-question and its other choice (same number). You can also paste a whole block that starts with <b>Case Study:</b> and ends with <b>End Case Study</b>.</p>
+      <div class="f" id="aSubPics" hidden>Pictures for sub-questions (optional)
+        <div id="aSubPicList" class="subpics"></div>
+      </div>
       <div class="pnote" id="aPasteNote" hidden><span>Options filled from paste</span><button class="btn" type="button" id="aPasteUndo">Undo</button></div>
       <div class="eqbar"><button class="btn eqbtn" type="button" id="eqOpen"><b>∑</b> Equation</button><span class="note" id="eqHint">Goes into the box you last tapped (question, options, answer…). Tap an equation's code in a box first to edit it.</span></div>
-      <div class="f">Diagram / image (optional)
+      <div class="f"><span id="aImgLabel">Diagram / image (optional)</span>
         <div class="bar" style="margin:4px 0 0;align-items:center">
           <span class="btn filebtn" id="aImgBtn">Add image<input type="file" id="aImgIn" accept="image/*" aria-label="Choose image for question"></span>
           <button class="btn" type="button" id="aImgPaste">Paste image</button>
@@ -568,6 +573,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js" defer></script>
-<script type="module" src="app.js?v=4.9"></script>
+<script type="module" src="app.js?v=5.0"></script>
 </body>
 </html>

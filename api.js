@@ -20,7 +20,9 @@ const key = (cls, subject) => cls + "|" + subject;
 const match = (q, f) => !f || Object.entries(f).every(([k, v]) => q[k] === v);
 // Option pictures live next to the diagram as images "<id>_o0" … "<id>_o3"; q.oimg = [aspect ratio or 0] × 4.
 // While saving, q.oimgs carries them: data URL = new picture, "keep" = unchanged, null = none.
-const OK = id => [0, 1, 2, 3].map(k => id + "_o" + k);
+// Case studies use the same slots for their sub-question pictures, so there can be more than four.
+const OK = (id, n) => Array.from({ length: Math.max(4, n || 0) }, (_, k) => id + "_o" + k);
+const nO = (...l) => Math.max(0, ...l.map(a => (Array.isArray(a) ? a.length : 0)));
 const oIds = q => (q && Array.isArray(q.oimg) ? q.oimg.map((a, k) => a ? q.id + "_o" + k : null).filter(Boolean) : []);
 const isData = v => typeof v === "string" && v.startsWith("data:");
 
@@ -173,7 +175,7 @@ async function firebaseApi() {
       b.set(ref, data, { merge: true });
       if (img === "remove") b.delete(F.doc(db, "qimages", id));
       else if (img !== "keep") b.set(F.doc(db, "qimages", id), { data: img });
-      if (oimgs) OK(id).forEach((x, k) => { if (isData(oimgs[k])) b.set(F.doc(db, "qimages", x), { data: oimgs[k] }); else if (!oimgs[k] && old.oimg && old.oimg[k]) b.delete(F.doc(db, "qimages", x)); });
+      if (oimgs) OK(id, nO(oimgs, old.oimg)).forEach((x, k) => { if (isData(oimgs[k])) b.set(F.doc(db, "qimages", x), { data: oimgs[k] }); else if (!oimgs[k] && old.oimg && old.oimg[k]) b.delete(F.doc(db, "qimages", x)); });
       await b.commit();
       if (old.cls !== q.cls || old.subject !== q.subject || old.chapter !== q.chapter) {
         await F.setDoc(F.doc(db, "meta", "chapters"), { c: { [key(q.cls, q.subject)]: F.arrayUnion(q.chapter) } }, { merge: true });
@@ -287,10 +289,10 @@ function demoApi() {
       set("questions", qs); set("images", imgs); set("chapters", ch);
       return wait(list.length);
     },
-    async deleteQuestion(q) { set("questions", get("questions", []).filter(x => x.id !== q.id)); const im = get("images", {}); delete im[q.id]; OK(q.id).forEach(x => delete im[x]); set("images", im); },
+    async deleteQuestion(q) { set("questions", get("questions", []).filter(x => x.id !== q.id)); const im = get("images", {}); delete im[q.id]; OK(q.id, nO(q.oimg)).forEach(x => delete im[x]); set("images", im); },
     async deleteQuestions(f) {
       const qs = get("questions", []), im = get("images", {}), ch = get("chapters", {});
-      const gone = qs.filter(q => match(q, f)); gone.forEach(q => { delete im[q.id]; OK(q.id).forEach(x => delete im[x]); });
+      const gone = qs.filter(q => match(q, f)); gone.forEach(q => { delete im[q.id]; OK(q.id, nO(q.oimg)).forEach(x => delete im[x]); });
       set("questions", qs.filter(q => !match(q, f))); set("images", im);
       if (!f) set("chapters", {});
       else if (!f.concept) { const k = key(f.cls, f.subject); if (f.chapter) ch[k] = (ch[k] || []).filter(c => c !== f.chapter); else delete ch[k]; set("chapters", ch); }
@@ -303,7 +305,7 @@ function demoApi() {
       const { oimgs, ...q0 } = q; q = q0;
       const doc = { ...clean(q), id, hasImg }; if (!hasImg) { delete doc.imgAR; delete doc.imgW; }
       qs[i] = doc; if (img === "remove") delete im[id]; else if (img !== "keep") im[id] = img;
-      if (oimgs) OK(id).forEach((x, k) => { if (isData(oimgs[k])) im[x] = oimgs[k]; else if (!oimgs[k]) delete im[x]; });
+      if (oimgs) OK(id, nO(oimgs, old.oimg)).forEach((x, k) => { if (isData(oimgs[k])) im[x] = oimgs[k]; else if (!oimgs[k]) delete im[x]; });
       const k = key(q.cls, q.subject); ch[k] = [...new Set([...(ch[k] || []), q.chapter])];
       const ok = key(old.cls, old.subject);
       if (!qs.some(x => x.cls === old.cls && x.subject === old.subject && x.chapter === old.chapter)) ch[ok] = (ch[ok] || []).filter(c => c !== old.chapter);
@@ -382,13 +384,13 @@ function localApi() {
       return added.length;
     },
     async deleteQuestion(q) {
-      await tx(["questions", "images"], "readwrite", (qs, im) => { qs.delete(q.id); im.delete(q.id); OK(q.id).forEach(x => im.delete(x)); });
+      await tx(["questions", "images"], "readwrite", (qs, im) => { qs.delete(q.id); im.delete(q.id); OK(q.id, nO(q.oimg)).forEach(x => im.delete(x)); });
       cache = (await all()).filter(x => x.id !== q.id); await touch();
     },
     async deleteQuestions(f) {
       const qs = await all();
       const gone = qs.filter(q => match(q, f));
-      await tx(["questions", "images"], "readwrite", (s, im) => { gone.forEach(q => { s.delete(q.id); im.delete(q.id); OK(q.id).forEach(x => im.delete(x)); }); });
+      await tx(["questions", "images"], "readwrite", (s, im) => { gone.forEach(q => { s.delete(q.id); im.delete(q.id); OK(q.id, nO(q.oimg)).forEach(x => im.delete(x)); }); });
       cache = qs.filter(q => !match(q, f)); await touch();
       return gone.length;
     },
@@ -398,7 +400,7 @@ function localApi() {
       const { oimgs, ...q0 } = q; q = q0;
       const doc = { ...clean(q), id, hasImg }; if (!hasImg) { delete doc.imgAR; delete doc.imgW; }
       await tx(["questions", "images"], "readwrite", (s, im) => { s.put(doc); if (img === "remove") im.delete(id); else if (img !== "keep") im.put(img, id);
-        if (oimgs) OK(id).forEach((x, k) => { if (isData(oimgs[k])) im.put(oimgs[k], x); else if (!oimgs[k]) im.delete(x); }); });
+        if (oimgs) OK(id, nO(oimgs, old.oimg)).forEach((x, k) => { if (isData(oimgs[k])) im.put(oimgs[k], x); else if (!oimgs[k]) im.delete(x); }); });
       qs[qs.indexOf(old)] = doc; await touch(); return doc;
     },
     async countQuestions(f) { return (await all()).filter(q => match(q, f)).length; },
@@ -436,7 +438,7 @@ function localApi() {
       const qs = await all();
       const imgs = await this.images([...qs.filter(q => q.hasImg).map(q => q.id), ...qs.flatMap(oIds)]);
       return { app: "wave-worksheets", version: 1, exportedAt: new Date().toISOString(), branding: (await kvGet("branding")) || {},
-        questions: qs.map(q => { const o = { ...q }; if (imgs[q.id]) o.img = imgs[q.id]; if (oIds(q).length) o.oimgs = OK(q.id).map(x => imgs[x] || null); return o; }) };
+        questions: qs.map(q => { const o = { ...q }; if (imgs[q.id]) o.img = imgs[q.id]; if (oIds(q).length) o.oimgs = OK(q.id, nO(q.oimg)).map(x => imgs[x] || null); return o; }) };
     },
     markBackedUp() { return kvSet("lastBackup", Date.now()); },
     // Restore: questions with the same id are replaced, others are added. Settings are restored too.
@@ -447,7 +449,7 @@ function localApi() {
           if (!q || !q.id || !q.text) continue;
           const { img, oimgs, ...rest } = q;
           qs.put({ ...rest, hasImg: !!img }); if (img) im.put(img, q.id); else im.delete(q.id);
-          OK(q.id).forEach((x, k) => { if (oimgs && isData(oimgs[k])) im.put(oimgs[k], x); else im.delete(x); });
+          OK(q.id, nO(oimgs, q.oimg)).forEach((x, k) => { if (oimgs && isData(oimgs[k])) im.put(oimgs[k], x); else im.delete(x); });
         }
       });
       if (data.branding && Object.keys(data.branding).length) await kvSet("branding", data.branding);
