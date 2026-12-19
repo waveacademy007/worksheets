@@ -86,6 +86,12 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,button:focus-vis
 .ws-q .o{margin-top:1px;display:grid;grid-template-columns:22px 1fr}
 .ws-q .o .l{white-space:nowrap}
 .ws-q .o > span:last-child{text-align:justify;min-width:0}
+.ws-q .mtl{width:100%;border-collapse:collapse;margin:3px 0 4px;table-layout:auto}
+.ws-q .mtl th{font-weight:700;text-align:left;border-bottom:1px solid #999;padding:1px 4px 2px}
+.ws-q .mtl td{vertical-align:top;padding:1px 4px 2px;text-align:left}
+.ws-q .mtl td.l{white-space:nowrap;padding-right:2px;width:1%}
+.ws-q .mtl th:first-child,.ws-q .mtl td:first-child{padding-left:0}
+.ws-q .mtl th + th,.ws-q .mtl td:nth-child(3){border-left:1px solid #bbb}
 .ws-q .og{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .ws-q .a{font-weight:700;margin-top:3px}
 .ws-q .ln{border-bottom:1px solid #999;height:22px}

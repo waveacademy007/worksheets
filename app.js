@@ -1580,6 +1580,47 @@ function optsHTML(list){const one=(o,i)=>`<div class="o"><span class="l">${"abcd
   const short=list.every(o=>textW(plain(o))*(hasMath(o)?1.25:1)<=112);
   if(!short)return list.map(one).join("");
   let h="";for(let i=0;i<list.length;i+=2)h+=`<div class="og">${list.slice(i,i+2).map((o,j)=>one(o,i+j)).join("")}</div>`;return h}
+// "Match List-I with List-II. List-I: (A) … (B) … List-II: (I) … (II) … Choose …" -> {intro, h1, h2, l1:[[label,text]], l2:[[label,text]], tail}, or null
+const ML_SEQ = [["A","B","C","D","E","F"],["P","Q","R","S","T","U"],["a","b","c","d","e","f"],["p","q","r","s","t","u"],["I","II","III","IV","V","VI"],["i","ii","iii","iv","v","vi"],["1","2","3","4","5","6"]];
+function parseMatchList(s) {
+  s = String(s || "");
+  // hide maths so a "(" inside an equation is never taken as a label
+  const mask = s.replace(MATH_RE, m => "\u0001".repeat(m.length));
+  const HDR = /\b(List|Column)\s*[-–]?\s*(I{1,2}|1|2)\b\s*[:.\-–]?\s*(?=\()/gi;
+  const hs = [...mask.matchAll(HDR)];
+  const h1 = hs.find(h => /^(I|1)$/i.test(h[2])), h2 = h1 && hs.find(h => h.index > h1.index && /^(II|2)$/i.test(h[2]));
+  if (!h1 || !h2) return null;
+  const items = (from, to) => {
+    const lab = mask.slice(from).match(/^\(([^()\s]{1,3})\)/); if (!lab) return null;
+    const seq = ML_SEQ.find(q => q[0] === lab[1]); if (!seq) return null;
+    const starts = [from];
+    for (let k = 1; k < seq.length; k++) {
+      const re = new RegExp(`(^|\\s)\\(${seq[k]}\\)`, "g"); re.lastIndex = starts[k - 1] + 1;
+      const m = re.exec(mask); if (!m || m.index >= to) break; starts.push(m.index + m[1].length);
+    }
+    if (starts.length < 2) return null;
+    return starts.map((st, k) => { const end = k + 1 < starts.length ? starts[k + 1] : to; const L = `(${seq[k]})`;
+      return [L, s.slice(st + L.length, end).trim()]; });
+  };
+  const a = items(h1.index + h1[0].length, h2.index), b0 = items(h2.index + h2[0].length, s.length);
+  if (!a || !b0) return null;
+  a[a.length - 1][1] = a[a.length - 1][1].replace(/[.;,]\s*$/, "");
+  // the closing sentence ("Choose the correct answer …") is stuck to the last List-II item
+  let tail = ""; const last = b0[b0.length - 1];
+  const tm = last[1].match(/(^|[.?:;]\s+|\n\s*)((?:choose|select|pick|mark|identify|which|find|now|match|the correct)\b[\s\S]*)$/i);
+  if (tm) { tail = tm[2].trim(); last[1] = last[1].slice(0, tm.index + tm[1].length).trim(); }
+  const nm = h => `${h[1][0].toUpperCase()}${h[1].slice(1).toLowerCase()}-${h[2].toUpperCase()}`;
+  return { intro: s.slice(0, h1.index).trim(), h1: nm(h1), h2: nm(h2), l1: a, l2: b0, tail };
+}
+function matchHTML(m) {
+  const n = Math.max(m.l1.length, m.l2.length);
+  let r = ""; for (let i = 0; i < n; i++) { const x = m.l1[i] || ["", ""], y = m.l2[i] || ["", ""];
+    r += `<tr><td class="l">${esc(x[0])}</td><td>${mt(x[1])}</td><td class="l">${esc(y[0])}</td><td>${mt(y[1])}</td></tr>`; }
+  return `<table class="mtl"><thead><tr><th colspan="2">${esc(m.h1)}</th><th colspan="2">${esc(m.h2)}</th></tr></thead><tbody>${r}</tbody></table>`;
+}
+// question text: a match list gets its two lists side by side
+function qTextHTML(text,mk){const m=parseMatchList(text);if(!m)return `<div class="s">${mk}${mt(text)}</div>`;
+  return (m.intro||mk?`<div class="s">${mk}${mt(m.intro)}</div>`:"")+matchHTML(m)+(m.tail?`<div class="s">${mt(m.tail)}</div>`:"")}
 function qHTML(q,n){
   const mk=settings.marks?`<span class="mk">[${q.marks}]</span>`:"";
   // source & year: own line at the end of the question, right side, bold
@@ -1588,10 +1629,10 @@ function qHTML(q,n){
   const st=settings.srcOn&&srcPrint(q)?`<div class="srcl${ab?" abrow":""}"><span>[${esc(srcPrint(q))}]</span>${ab}</div>`:ab?`<div class="abrow">${ab}</div>`:"";
   // no blank answer lines under written questions (removed on request)
   let b="";
-  if(isMCQ(q.type))b=`<div class="s">${mk}${mt(q.text)}</div>`+(hasOImg(q)?oGridHTML(q,q.opts||[]).join(""):optsHTML(q.opts))+st;
+  if(isMCQ(q.type))b=qTextHTML(q.text,mk)+(hasOImg(q)?oGridHTML(q,q.opts||[]).join(""):optsHTML(q.opts))+st;
   else if(q.type==="AR")b=`<div class="s ar">${mk}<b>Assertion (A):</b> ${mt(q.text)}</div><div class="s ar"><b>Reason (R):</b> ${mt(q.reason)}</div>`+optsHTML(AR_OPTS)+st;
   else if(q.type==="TF")b=`<div class="s">${mk}${mt(q.text)} (True / False)</div>`+st;
-  else if(q.type!=="CS")b=`<div class="s">${mk}${mt(q.text)}</div>`+st;   // other types
+  else if(q.type!=="CS")b=qTextHTML(q.text,mk)+st;   // other types
   else if(q.type==="CS")b=`<div class="s">${mk}${q.ctitle?`<b>${mt(q.ctitle)}</b><br>`:""}Read the passage and answer the questions that follow.</div><div class="case">${mt(q.case).replace(/\n/g,"<br>")}</div>`+csHTML(q)+st;
   if(q.img){const im=`<div class="qimg"><img src="${q.img}" alt="" style="width:${effW(q)}%;aspect-ratio:${q.imgAR||1.5}"></div>`;
     const tmp=document.createElement("div");tmp.innerHTML=b;const kids=[...tmp.children];
