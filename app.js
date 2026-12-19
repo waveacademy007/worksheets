@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.0";
+import { createApi, DEMO } from "./api.js?v=5.1";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.0";
-import { SAMPLE } from "./sample-questions.js?v=5.0";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.0";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.1";
+import { SAMPLE } from "./sample-questions.js?v=5.1";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.1";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.0";
-const APP_DATE = "18 Dec 2026";
+const APP_VERSION = "5.1";
+const APP_DATE = "20 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -572,7 +572,8 @@ function updateCounts(animate) {
   $("selInfo").textContent = `${n} question${n === 1 ? "" : "s"}`;
   $("dlPdf").disabled = !n;
 }
-$("selAll").onclick = () => { shown().forEach(pick); savePicked(); renderList(); updateCounts(true); };
+// Select all: the shown questions go in the order of the list (top to bottom), even ones ticked earlier
+$("selAll").onclick = () => { shown().forEach(q => { picked.delete(q.id); pick(q); }); savePicked(); renderList(); updateCounts(true); };
 $("selNone").onclick = () => { shown().forEach(q => picked.delete(q.id)); savePicked(); renderList(); updateCounts(true); };
 
 // Only four exams: CBSE, JEE, NEET, OLYMPIAD. Old or typed names are mapped to these.
