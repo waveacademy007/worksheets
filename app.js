@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.1";
+import { createApi, DEMO } from "./api.js?v=5.2";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.1";
-import { SAMPLE } from "./sample-questions.js?v=5.1";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.1";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.2";
+import { SAMPLE } from "./sample-questions.js?v=5.2";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.2";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.1";
+const APP_VERSION = "5.2";
 const APP_DATE = "20 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -572,8 +572,10 @@ function updateCounts(animate) {
   $("selInfo").textContent = `${n} question${n === 1 ? "" : "s"}`;
   $("dlPdf").disabled = !n;
 }
-// Select all: the shown questions go in the order of the list (top to bottom), even ones ticked earlier
-$("selAll").onclick = () => { shown().forEach(q => { picked.delete(q.id); pick(q); }); savePicked(); renderList(); updateCounts(true); };
+// Select all: the shown questions go on the worksheet by exam year, newest first (2025, 2024 … 2019).
+// Questions with no year come last; same year keeps the list order. Ones ticked earlier are re-placed too.
+const qYear = q => Math.max(0, ...(q.src || []).map(x => +x.y || 0));
+$("selAll").onclick = () => { shown().map((q, i) => ({ q, i })).sort((a, b) => (qYear(b.q) - qYear(a.q)) || (a.i - b.i)).forEach(({ q }) => { picked.delete(q.id); pick(q); }); savePicked(); renderList(); updateCounts(true); };
 $("selNone").onclick = () => { shown().forEach(q => picked.delete(q.id)); savePicked(); renderList(); updateCounts(true); };
 
 // Only four exams: CBSE, JEE, NEET, OLYMPIAD. Old or typed names are mapped to these.
