@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.2";
+import { createApi, DEMO } from "./api.js?v=5.3";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.2";
-import { SAMPLE } from "./sample-questions.js?v=5.2";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.2";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.3";
+import { SAMPLE } from "./sample-questions.js?v=5.3";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.3";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.2";
+const APP_VERSION = "5.3";
 const APP_DATE = "20 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -22,15 +22,18 @@ function texHTML(tex) {
   // newlines inside KaTeX's drawings (√, vector arrows) must not turn into <br> later
   try { return katex.renderToString(tex, { throwOnError: false, strict: "ignore", output: "html" }).replace(/\n/g, " "); } catch (e) { return esc(tex); }
 }
-// text with maths -> HTML (newlines are left to the caller)
-function mt(s) {
-  s = String(s ?? ""); let out = "", last = 0;
+// "Statement I:", "Statement-2 –", or a "Statement II" that starts a sentence -> bold label (question text only, never the options)
+const STMT_RE = /\bStatement\s*[-–]?\s*(?:IV|I{1,3}|[1-4])\b(?:\s*[:.)\-–])?/g;
+const stmtB = h => h.replace(STMT_RE, (m, i, all) => /[:.)\-–]$/.test(m) || /(^|[:.?;]\s*|\n\s*)$/.test(all.slice(0, i)) ? `<b>${m}</b>` : m);
+// text with maths -> HTML (newlines are left to the caller); lab: bold the "Statement I:" labels
+function mt(s, lab) {
+  s = String(s ?? ""); let out = "", last = 0; const tx = lab ? t => stmtB(esc(t)) : esc;
   for (const m of s.matchAll(MATH_RE)) {
-    out += esc(s.slice(last, m.index)); last = m.index + m[0].length;
+    out += tx(s.slice(last, m.index)); last = m.index + m[0].length;
     const punct = (s.slice(last).match(/^[.,;:!?)\]]+/) || [""])[0]; last += punct.length;   // keep "." or "," on the same line as the equation
     out += punct ? `<span class="mx">${texHTML(m[1])}${esc(punct)}</span>` : texHTML(m[1]);
   }
-  return out + esc(s.slice(last));
+  return out + tx(s.slice(last));
 }
 // rough one-line version of the maths, for places that need plain text
 const TEX_SYM = { times: "×", cdot: "·", pm: "±", mp: "∓", approx: "≈", propto: "∝", neq: "≠", ne: "≠", leq: "≤", le: "≤", geq: "≥", ge: "≥", infty: "∞", circ: "°", degree: "°", angle: "∠", perp: "⊥", parallel: "∥",
@@ -1622,7 +1625,7 @@ function matchHTML(m) {
   return `<table class="mtl"><thead><tr><th colspan="2">${esc(m.h1)}</th><th colspan="2">${esc(m.h2)}</th></tr></thead><tbody>${r}</tbody></table>`;
 }
 // question text: a match list gets its two lists side by side
-function qTextHTML(text,mk){const m=parseMatchList(text);if(!m)return `<div class="s">${mk}${mt(text)}</div>`;
+function qTextHTML(text,mk){const m=parseMatchList(text);if(!m)return `<div class="s">${mk}${mt(text,1)}</div>`;
   return (m.intro||mk?`<div class="s">${mk}${mt(m.intro)}</div>`:"")+matchHTML(m)+(m.tail?`<div class="s">${mt(m.tail)}</div>`:"")}
 function qHTML(q,n){
   const mk=settings.marks?`<span class="mk">[${q.marks}]</span>`:"";
