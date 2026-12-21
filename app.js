@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.3";
+import { createApi, DEMO } from "./api.js?v=5.4";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.3";
-import { SAMPLE } from "./sample-questions.js?v=5.3";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.3";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.4";
+import { SAMPLE } from "./sample-questions.js?v=5.4";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.4";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.3";
+const APP_VERSION = "5.4";
 const APP_DATE = "20 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -24,7 +24,12 @@ function texHTML(tex) {
 }
 // "Statement I:", "Statement-2 –", or a "Statement II" that starts a sentence -> bold label (question text only, never the options)
 const STMT_RE = /\bStatement\s*[-–]?\s*(?:IV|I{1,3}|[1-4])\b(?:\s*[:.)\-–])?/g;
-const stmtB = h => h.replace(STMT_RE, (m, i, all) => /[:.)\-–]$/.test(m) || /(^|[:.?;]\s*|\n\s*)$/.test(all.slice(0, i)) ? `<b>${m}</b>` : m);
+// Statement II (and any after it) starts on a new line
+const stmtB = h => h.replace(STMT_RE, (m, i, all) => {
+  if (!/[:.)\-–]$/.test(m) && !/(^|[:.?;]\s*|\n\s*)$/.test(all.slice(0, i))) return m;
+  const first = /^Statement\s*[-–]?\s*(I|1)\b(?!I)/.test(m);
+  return (first || !all.slice(0, i).trim() ? "" : "<br>") + `<b>${m}</b>`;
+});
 // text with maths -> HTML (newlines are left to the caller); lab: bold the "Statement I:" labels
 function mt(s, lab) {
   s = String(s ?? ""); let out = "", last = 0; const tx = lab ? t => stmtB(esc(t)) : esc;
