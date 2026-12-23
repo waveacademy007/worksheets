@@ -198,6 +198,23 @@ async function firebaseApi() {
       }
       return total;
     },
+    // Move chosen questions (by id) to another class / subject / chapter. Only these three fields change.
+    async moveQuestions(list, to, onProgress) {
+      const dest = { cls: to.cls, subject: to.subject, chapter: to.chapter }, chapRef = F.doc(db, "meta", "chapters");
+      await F.setDoc(chapRef, { c: { [key(to.cls, to.subject)]: F.arrayUnion(to.chapter) } }, { merge: true });
+      for (let i = 0; i < list.length; i += 400) {
+        const b = F.writeBatch(db), part = list.slice(i, i + 400);
+        part.forEach(q => b.update(F.doc(db, "questions", q.id), { ...dest, updatedAt: F.serverTimestamp() }));
+        await b.commit(); onProgress && onProgress(i + part.length);
+      }
+      const from = new Map(list.map(q => [key(q.cls, q.subject) + "|" + q.chapter, { cls: q.cls, subject: q.subject, chapter: q.chapter }]));
+      for (const f of from.values()) {
+        if (match(f, dest)) continue;
+        const left = (await F.getCountFromServer(qWhere(f))).data().count;
+        if (!left) await F.setDoc(chapRef, { c: { [key(f.cls, f.subject)]: F.arrayRemove(f.chapter) } }, { merge: true });
+      }
+      return list.length;
+    },
     setChapterMap(c) { return F.setDoc(F.doc(db, "meta", "chapters"), { c }); },
     // Go through every question once and fix its exam list with fn(question) -> new list
     async fixExams(fn, onProgress) {
@@ -317,6 +334,13 @@ function demoApi() {
       qs.forEach(q => { if (match(q, f)) { n++; for (const [k, v] of Object.entries(patch)) { if (v == null) delete q[k]; else q[k] = v; } } });
       set("questions", qs); return wait(n);
     },
+    async moveQuestions(list, to) {
+      const ids = new Set(list.map(q => q.id)), qs = get("questions", []), ch = get("chapters", {}); let n = 0;
+      qs.forEach(q => { if (ids.has(q.id)) { q.cls = to.cls; q.subject = to.subject; q.chapter = to.chapter; n++; } });
+      const k = key(to.cls, to.subject); ch[k] = [...new Set([...(ch[k] || []), to.chapter])];
+      for (const f of list) if (!qs.some(q => q.cls === f.cls && q.subject === f.subject && q.chapter === f.chapter)) { const o = key(f.cls, f.subject); ch[o] = (ch[o] || []).filter(c => c !== f.chapter); }
+      set("questions", qs); set("chapters", ch); return wait(n);
+    },
     async setChapterMap(c) { set("chapters", c); },
     async fixExams(fn) { const qs = get("questions", []); let n = 0; qs.forEach(q => { const ne = fn(q); if (JSON.stringify(ne) !== JSON.stringify(q.exam || null)) { q.exam = ne; n++; } }); set("questions", qs); return wait(n); },
     async syllabus() { return wait(get("syllabus", null)); },
@@ -407,6 +431,12 @@ function localApi() {
     async updateQuestions(f, patch) {
       const hit = (await all()).filter(q => match(q, f));
       hit.forEach(q => { for (const [k, v] of Object.entries(patch)) { if (v == null) delete q[k]; else q[k] = v; } });
+      await tx("questions", "readwrite", s => { hit.forEach(q => s.put(q)); }); await touch();
+      return hit.length;
+    },
+    async moveQuestions(list, to) {
+      const ids = new Set(list.map(q => q.id)), hit = (await all()).filter(q => ids.has(q.id));
+      hit.forEach(q => { q.cls = to.cls; q.subject = to.subject; q.chapter = to.chapter; });
       await tx("questions", "readwrite", s => { hit.forEach(q => s.put(q)); }); await touch();
       return hit.length;
     },
