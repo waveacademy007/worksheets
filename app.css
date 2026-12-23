@@ -658,3 +658,10 @@ input[type=range]{width:100%;accent-color:var(--accent);padding:0;border:0;backg
 .subpics .sprow{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .subpics .sprow > b{min-width:64px}
 .subpics .sptxt{flex:1 1 160px;min-width:0;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Admin: move questions to another chapter */
+.mvlist{max-height:32vh;overflow:auto;border:1px solid rgba(14,42,71,.18);border-radius:10px;margin:8px 0}
+.mvlist label{display:flex;gap:8px;align-items:flex-start;padding:8px 10px;font-size:13px;line-height:1.35}
+.mvlist label+label{border-top:1px solid rgba(14,42,71,.1)}
+.mvlist input{flex:none;margin-top:2px}
+.mvlist small{display:block;opacity:.7}

@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.4";
+import { createApi, DEMO } from "./api.js?v=5.5";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.4";
-import { SAMPLE } from "./sample-questions.js?v=5.4";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.4";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.5";
+import { SAMPLE } from "./sample-questions.js?v=5.5";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.5";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.4";
-const APP_DATE = "20 Dec 2026";
+const APP_VERSION = "5.5";
+const APP_DATE = "23 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -525,6 +525,7 @@ function renderList() {
   renderConcepts();
   const list = shown(), total = usable().length;
   $("shownInfo").textContent = `${list.length} of ${total} questions`;
+  $("mvBtn").hidden = !profile.admin || !list.length;
   $("qlist").innerHTML = list.length ? list.map(q => `<label class="q ${picked.has(q.id) ? "on" : ""}" data-id="${esc(q.id)}">
     <input type="checkbox" ${picked.has(q.id) ? "checked" : ""} aria-label="Use this question">
     <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${hasSImg(q) ? `<span class="chip imgchip">Sub-question pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
@@ -623,6 +624,56 @@ function exBox(id) { $(id).innerHTML = EXAMS.map(e => `<label class="exck"><inpu
 const getEx = id => { const v = [...$(id).querySelectorAll("input:checked")].map(i => i.value); return v.length ? v : ["CBSE"]; };
 function setEx(id, list) { const s = new Set(normExam(list)); $(id).querySelectorAll("input").forEach(i => { i.checked = s.has(i.value); }); }
 exBox("aExam"); exBox("wdExam"); setEx("aExam", ["CBSE"]); setEx("wdExam", ["CBSE"]);
+// ================= Admin: move questions to another class / subject / chapter =================
+// Works on the questions shown in the list, so the filters and search above it can narrow the choice first.
+// A question is "CBSE" when its exam or source says so, and "mixed" when it is also marked JEE / NEET / Olympiad.
+function mvGroup(q) {
+  const ex = new Set([...(q.exam || []), ...(q.src || []).map(x => x.s)].map(examOf).filter(Boolean));
+  return !ex.has("CBSE") ? "other" : ex.size > 1 ? "mixed" : "cbse";
+}
+// "JEE PHYSICS" → "physics", to suggest the matching school subject
+const plainSubj = s => nameKey(String(s || "").replace(/\b(cbse|jee|neet|mains?|adv(anced)?|olympiad)\b/gi, " "));
+const isExamSubj = s => /\b(jee|neet|olympiad)\b/i.test(s);
+$("mvBtn").onclick = async () => {
+  if (!profile.admin) return;
+  const from = { ...nav }, list = shown();
+  const sets = [["cbse", "CBSE only", list.filter(q => mvGroup(q) === "cbse")], ["mixed", "CBSE and also JEE / NEET", list.filter(q => mvGroup(q) === "mixed")],
+    ["tick", "Ticked for the worksheet", list.filter(q => picked.has(q.id))], ["all", "All questions in this list", list]].filter(x => x[2].length);
+  const twin = cls => { const o = subjNames(cls).filter(s => plainSubj(s) === plainSubj(from.subject) && !(cls === from.cls && s === from.subject)); return o.find(s => !isExamSubj(s)) || o[0] || ""; };
+  const chosen = () => { const ids = new Set([...$("mvList").querySelectorAll("input:checked")].map(i => i.value)); return list.filter(q => ids.has(q.id)); };
+  const dest = () => ({ cls: +$("mvCls").value, subject: $("mvSub").value, chapter: $("mvCh").value });
+  const v = await ask({ title: "Move questions", html: `<label class="f">Which questions<select id="mvSet">${sets.map(([k, t, l]) => `<option value="${k}">${t} (${l.length})</option>`).join("")}</select></label>
+    <div class="note" id="mvCount"></div><div class="mvlist" id="mvList"></div>
+    <label class="f">To class<select id="mvCls">${CLASSES.map(c => `<option value="${c}"${c === from.cls ? " selected" : ""}>Class ${roman(c)}</option>`).join("")}</select></label>
+    <label class="f">Subject<select id="mvSub"></select></label>
+    <label class="f">Chapter<select id="mvCh"></select></label>`,
+    buttons: [{ label: "Cancel", value: null }, { label: "Move", value: "ok", cls: "primary", check: () => { const d = dest();
+      return !chosen().length ? "Tick at least one question." : !d.subject ? "Choose a subject." : !d.chapter ? "Choose a chapter."
+        : d.cls === from.cls && d.subject === from.subject && d.chapter === from.chapter ? "The questions are already in this chapter." : ""; } }],
+    onOpen: () => {
+      const count = () => { $("mvCount").textContent = `${chosen().length} questions will move. Untick any that should stay.`; };
+      const fillList = () => { const l = (sets.find(x => x[0] === $("mvSet").value) || sets[0])[2];
+        $("mvList").innerHTML = l.map(q => `<label><input type="checkbox" value="${esc(q.id)}" checked><span>${esc(plain(q.text || q.case).slice(0, 140))}<small>${esc([(q.exam || []).join(" · "), srcText(q)].filter(Boolean).join(" | "))}</small></span></label>`).join(""); count(); };
+      const fillCh = () => { const c = +$("mvCls").value, s = $("mvSub").value, chs = s ? chapList(c, s, true).map(x => x.n) : [], same = chs.find(n => sameName(n, from.chapter));
+        $("mvCh").innerHTML = `<option value="">Choose a chapter</option>` + chs.map(n => `<option value="${esc(n)}"${n === same ? " selected" : ""}>${esc(n)}</option>`).join("") + (s && !same ? `<option value="${esc(from.chapter)}">New chapter: ${esc(from.chapter)}</option>` : ""); };
+      const fillSub = () => { const c = +$("mvCls").value, t = twin(c);
+        $("mvSub").innerHTML = `<option value="">Choose a subject</option>` + subjNames(c).map(s => `<option value="${esc(s)}"${s === t ? " selected" : ""}>${esc(s)}</option>`).join(""); fillCh(); };
+      $("mvSet").onchange = fillList; $("mvList").onchange = count; $("mvCls").onchange = fillSub; $("mvSub").onchange = fillCh;
+      fillList(); fillSub();
+    } });
+  if (v !== "ok") return;
+  const qs = chosen(), to = dest();
+  await busy("Moving…", async () => {
+    await api.moveQuestions(qs, to, d => toast(`Moving… ${d} of ${qs.length}`, 60000));
+    const moved = qs.map(q => ({ ...q, ...to }));
+    moved.forEach(q => { if (picked.has(q.id)) picked.set(q.id, q); }); savePicked(); updateCounts(false);
+    if (addFromQuestions(syllabus, moved)) await saveSyllabus();
+    chapterMap = await api.chapters(); mergeChapterMap(syllabus, chapterMap);
+    toast(`${qs.length} question${qs.length === 1 ? "" : "s"} moved to Class ${roman(to.cls)} · ${to.subject} · ${to.chapter}`, 6000);
+  });
+  renderHome(); if (curView === "bank" && nav.chapter === from.chapter) loadQuestions();
+};
+
 // Save questions to the online bank, then refresh chapters
 async function saveToBank(list) {
   const base = Date.now() * 1000;
