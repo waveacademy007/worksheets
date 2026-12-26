@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.6";
+import { createApi, DEMO } from "./api.js?v=5.7";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.6";
-import { SAMPLE } from "./sample-questions.js?v=5.6";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.6";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.7";
+import { SAMPLE } from "./sample-questions.js?v=5.7";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.7";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.6";
+const APP_VERSION = "5.7";
 const APP_DATE = "23 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -2942,6 +2942,16 @@ async function makePpt(opts) {
   const blob = new Blob([raw], { type: "application/vnd.openxmlformats-officedocument.presentationml.presentation" });
   return { name, blob };
 }
+// ================= Text Extraction (.txt): the worksheet's questions in the test app's upload format =================
+function makeTestText() {
+  const qs = wsOrder(); if (!qs.length) { toast("Tick at least one question first"); return null; }
+  const chapters = [...new Set(qs.map(q => q.chapter))];
+  const title = `${(settings.cls || "").replace(/\s*_\s*/g, " ").trim()}${settings.cls ? ": " : ""}${settings.topic || chapters.join(", ")}`;
+  const pics = q => (hasOImg(q) || hasSImg(q)) ? q.oimg.map(a => a ? {} : null) : null;   // only whether a picture is there matters
+  const text = questionsText(qs.map(q => ({ type: q.type, text: q.text, opts: q.opts, reason: q.reason, passage: q.case, ctitle: q.ctitle, ans: q.ans, img: q.hasImg ? {} : null, oimgs: pics(q) })), title);
+  const name = `${(settings.topic || chapters[0] || "test").replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "_") || "test"}_test.txt`;
+  return { name, blob: new Blob([text], { type: "text/plain;charset=utf-8" }) };
+}
 function saveBlob(blob, name) {
   const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = name;
   document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
@@ -2963,11 +2973,12 @@ $("pTitle").onchange = () => { settings.pptTitle = $("pTitle").checked; saveSet(
 $("pKey").onchange = () => { settings.pptKey = $("pKey").checked; saveSet(); };
 document.querySelectorAll("#fmtModal [data-fmt]").forEach(b => b.onclick = async () => {
   const fmt = b.dataset.fmt, btns = [...document.querySelectorAll("#fmtModal [data-fmt]")];
-  btns.forEach(x => x.disabled = true); $("fmtMsg").textContent = fmt === "ppt" ? "Making slides…" : fmt === "docx" ? "Making Word file…" : "Making PDF…";
+  btns.forEach(x => x.disabled = true); $("fmtMsg").textContent = fmt === "ppt" ? "Making slides…" : fmt === "docx" ? "Making Word file…" : fmt === "txt" ? "Making text file…" : "Making PDF…";
   try {
     let file;
     if (fmt === "pdf") { const r = await makePdf(); if (r) file = { name: r.name, blob: r.blob, mime: "application/pdf", pdf: r.pdf }; }
     else if (fmt === "docx") { const r = await makeTestDocx(); if (r) file = { name: r.name, blob: r.blob, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }; }
+    else if (fmt === "txt") { const r = makeTestText(); if (r) file = { name: r.name, blob: r.blob, mime: "text/plain" }; }
     else { const r = await makePpt({ title: $("pTitle").checked, key: $("pKey").checked }); if (r) file = { name: r.name, blob: r.blob, mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation" }; }
     if (!file) { $("fmtMsg").textContent = ""; return; }
     autoSaveWorksheet();
@@ -2994,7 +3005,7 @@ document.querySelectorAll("#fmtModal [data-fmt]").forEach(b => b.onclick = async
     else if (file.pdf) file.pdf.save(file.name);
     else saveBlob(file.blob, file.name);
     $("fmtModal").hidden = true;
-    toast(fmt === "ppt" ? "Slides saved to Downloads" : "PDF saved to Downloads");
+    toast(fmt === "ppt" ? "Slides saved to Downloads" : fmt === "docx" ? "Word file saved to Downloads" : fmt === "txt" ? "Text file saved to Downloads" : "PDF saved to Downloads");
   } catch (e) {
     if (e && e.name === "AbortError") { $("fmtMsg").textContent = ""; return; }
     $("fmtMsg").textContent = `Could not make the file. Try again. (${(e && (e.message || e.name)) || "unknown error"})`;
