@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.5";
+import { createApi, DEMO } from "./api.js?v=5.6";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic } from "./constants.js?v=5.5";
-import { SAMPLE } from "./sample-questions.js?v=5.5";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.5";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.6";
+import { SAMPLE } from "./sample-questions.js?v=5.6";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.6";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.5";
+const APP_VERSION = "5.6";
 const APP_DATE = "23 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -1410,6 +1410,7 @@ function parseWord(paras){
       const m2=t.match(/class\s*[:\-–_]?\s*(XII|XI|IX|X|\d{1,2})(?:st|nd|rd|th)?\b/i);if(m2)meta.cls={IX:9,X:10,XI:11,XII:12}[m2[1].toUpperCase()]||parseInt(m2[1],10);
       const m3=t.match(/\b(maths?|mathematics|physics|chemistry|biology)\b/i);if(m3)meta.subject=({math:"Maths",maths:"Maths",mathematics:"Maths"})[m3[1].toLowerCase()]||m3[1][0].toUpperCase()+m3[1].slice(1).toLowerCase()}
     if(p.header)continue;
+    if(!qs.length&&!meta.title&&t&&!p.list&&t.length<=120&&!/^(?:Q(?:ues(?:tion)?)?\.?\s*)?\d{1,3}\s*[.):\-–]/i.test(t))meta.title=t.replace(/\s+/g," ");
     if(/^(answer\s*key|answers|answer\s*sheet|solutions?)\s*[:\-]?\s*$/i.test(t)){inKey=true;continue}
     if(inKey){keyPairs(t);continue}
     if(cs){caseLine(p,t);continue}
@@ -1519,7 +1520,7 @@ $("wdList").addEventListener("change",e=>{const i=+e.target.dataset.i;if(Number.
 $("wdFile").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];setTimeout(()=>{e.target.value=""},0);if(!f)return;
   if(/\.doc$/i.test(f.name)){$("wdMsg").textContent="This is an old .doc file. Open it in Word and use Save As → Word Document (.docx), then try again.";return}
   $("wdMsg").textContent="Reading Word file…";
-  try{const paras=await readDocx(f);wdData=parseWord(paras);$("wdMsg").textContent="";$("wdStart").hidden=true;$("wdReview").hidden=false;
+  try{const paras=await readDocx(f);wdData=parseWord(paras);wdFileName=f.name;$("wdMsg").textContent="";$("wdStart").hidden=true;$("wdReview").hidden=false;$("wdTextView").hidden=true;
     const m=wdData.meta;$("wdCls").value=String(m.cls||nav.cls||10);$("wdChapterNew").value="";$("wdConceptNew").value="";
     // a concept named in the file: find the chapter it already belongs to
     let ch=m.chapter||"";const sub=subjNames(+$("wdCls").value).find(s=>sameName(s,m.subject||nav.subject))||"";
@@ -1546,8 +1547,24 @@ $("wdGo").onclick=async()=>{const cls=+$("wdCls").value,subject=$("wdSubject").v
     if(d.keep.length)await saveToBank(d.keep);else if(nav.chapter)loadQuestions();
     $("wdModal").hidden=true;toast(dedupeNote(r,d.keep.length)||"Nothing to save")}
   catch(err){$("wdMsg").textContent="Could not save. Check your internet and try again."}finally{b.disabled=false}};
-$("wdOpen").onclick=()=>{$("wdTitle").textContent="Import from Word";$("wdModal").hidden=false;$("wdStart").hidden=false;$("wdReview").hidden=true;$("wdMsg").textContent=""};
+$("wdOpen").onclick=()=>{$("wdTitle").textContent="Import from Word";$("wdModal").hidden=false;$("wdStart").hidden=false;$("wdReview").hidden=true;$("wdTextView").hidden=true;$("wdMsg").textContent=""};
 $("wdBack").onclick=()=>{$("wdStart").hidden=false;$("wdReview").hidden=true};
+// ----- Text Extraction: the ticked questions as plain text for the test app (copy, or download as .txt) -----
+let wdFileName="";
+const wdTextNow=()=>{$("wdTxtOut").value=questionsText(wdData.qs.filter(q=>q.use),$("wdTxtTitle").value)};
+$("wdTxt").onclick=()=>{if(!wdData||!wdData.qs.some(q=>q.use)){$("wdMsg").textContent="Tick at least one question first.";return}
+  $("wdTxtTitle").value=(wdData.meta&&wdData.meta.title)||"";wdTextNow();
+  $("wdReview").hidden=true;$("wdTextView").hidden=false;$("wdTitle").textContent="Text Extraction";
+  const n=wdData.qs.filter(q=>q.use).length;$("wdMsg").textContent=`${n} question${n===1?"":"s"} in the text. Check it, then copy or download.`};
+$("wdTxtTitle").addEventListener("input",wdTextNow);
+$("wdTxtBack").onclick=()=>{$("wdTextView").hidden=true;$("wdReview").hidden=false;$("wdTitle").textContent=wdFileName?"Import from Word":"Import from photo";$("wdMsg").textContent=""};
+$("wdTxtCopy").onclick=async()=>{const ta=$("wdTxtOut");
+  try{await navigator.clipboard.writeText(ta.value);toast("Text copied")}
+  catch(e){ta.focus();ta.select();let ok=false;try{ok=document.execCommand("copy")}catch(_){ok=false}toast(ok?"Text copied":"Select the text and copy it yourself")}};
+$("wdTxtSave").onclick=async()=>{const name=`${(wdFileName||"questions").replace(/\.docx$/i,"").replace(/[^\w\- ]+/g,"").trim().replace(/\s+/g,"_")||"questions"}_text.txt`;
+  const blob=new Blob([$("wdTxtOut").value],{type:"text/plain;charset=utf-8"});
+  try{if(BRIDGE)BRIDGE.saveFile(await blobToB64(blob),name,"text/plain");else saveBlob(blob,name);toast(`${name} saved to Downloads`)}
+  catch(e){$("wdMsg").textContent="Could not save the file. Use Copy text instead."}};
 $("wdClose").onclick=()=>{$("wdModal").hidden=true};
 $("wdModal").addEventListener("click",e=>{if(e.target.id==="wdModal")$("wdModal").hidden=true});
 
@@ -2472,7 +2489,7 @@ $("phFiles").addEventListener("change", async e => {
   const topic = (all.find(q => q.topic) || {}).topic || "";
   wdData = { meta: { concept: topic }, qs: all };
   $("phModal").hidden = true; $("wdTitle").textContent = "Import from photo";
-  $("wdModal").hidden = false; $("wdStart").hidden = true; $("wdReview").hidden = false; $("wdMsg").textContent = fail ? `${fail} photo(s) could not be read.` : "";
+  wdFileName = ""; $("wdModal").hidden = false; $("wdStart").hidden = true; $("wdReview").hidden = false; $("wdTextView").hidden = true; $("wdMsg").textContent = fail ? `${fail} photo(s) could not be read.` : "";
   $("wdCls").value = String(nav.cls || 10); $("wdChapterNew").value = ""; $("wdConceptNew").value = "";
   wdFill(0, { subject: nav.subject, chapter: nav.chapter || "", concept: topic }); wdRender();
 });
