@@ -118,3 +118,67 @@ export function parseCaseBlock(raw) {
   }
   return { title, passage: passage.join("\n").replace(/^\n+|\n+$/g, "").replace(/\n{3,}/g, "\n\n"), pic, subs: subs.join("\n").trim() };
 }
+
+// ===== Text Extraction: questions as plain text for a test app =====
+// "Title: …", then "1. question", "(a) option" … "(d) option", "Answer: (b)", with a blank line between lines.
+// Maths is written as LaTeX between single $ signs: Word's own equations already are; plain-text x², H₂O, θ, √3, 30° are turned into it here.
+const SUP_IN = "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻ⁿ", SUP_OUT = "0123456789+-n", SUB_IN = "₀₁₂₃₄₅₆₇₈₉₊₋", SUB_OUT = "0123456789+-";
+const TXT_TEX = { α: "\\alpha", β: "\\beta", γ: "\\gamma", δ: "\\delta", ε: "\\varepsilon", ζ: "\\zeta", η: "\\eta", θ: "\\theta", κ: "\\kappa", λ: "\\lambda", μ: "\\mu", ν: "\\nu", ξ: "\\xi", π: "\\pi", ρ: "\\rho", σ: "\\sigma", τ: "\\tau", φ: "\\phi", ϕ: "\\phi", χ: "\\chi", ψ: "\\psi", ω: "\\omega",
+  Γ: "\\Gamma", Δ: "\\Delta", Θ: "\\Theta", Λ: "\\Lambda", Σ: "\\Sigma", Φ: "\\Phi", Ψ: "\\Psi", Ω: "\\Omega",
+  "×": "\\times", "÷": "\\div", "±": "\\pm", "∓": "\\mp", "≤": "\\leq", "≥": "\\geq", "≠": "\\neq", "≈": "\\approx", "∝": "\\propto", "∞": "\\infty", "→": "\\rightarrow", "⇒": "\\Rightarrow", "⇌": "\\rightleftharpoons", "∴": "\\therefore", "∠": "\\angle", "⊥": "\\perp", "∥": "\\parallel", "∫": "\\int", "∑": "\\sum", "∂": "\\partial", "∇": "\\nabla", "ℏ": "\\hbar",
+  "½": "\\frac{1}{2}", "⅓": "\\frac{1}{3}", "⅔": "\\frac{2}{3}", "¼": "\\frac{1}{4}", "¾": "\\frac{3}{4}" };
+const TXT_TEX_RE = new RegExp("[" + Object.keys(TXT_TEX).join("") + "]", "g");
+const mapChars = (s, from, to) => [...s].map(c => to[from.indexOf(c)]).join("");
+function plainSegTex(s) {
+  return s
+    .replace(/([A-Za-z0-9.]*)\^\(([^()]*)\)/g, (_, b, e) => `$${b}^{${e}}$`)            // x^(ab) written by the Word reader
+    .replace(/([A-Za-z0-9.]*)_\(([^()]*)\)/g, (_, b, e) => `$${b}_{${e}}$`)
+    .replace(new RegExp(`([A-Za-z0-9.]*)([${SUP_IN}]+)`, "g"), (_, b, e) => `$${b}^{${mapChars(e, SUP_IN, SUP_OUT)}}$`)
+    .replace(new RegExp(`([A-Za-z0-9.]*)([${SUB_IN}]+)`, "g"), (_, b, e) => `$${b}_{${mapChars(e, SUB_IN, SUB_OUT)}}$`)
+    .replace(/√\s*\(([^()]*)\)|√\s*([A-Za-z0-9.]+)/g, (_, a, b) => `$\\sqrt{${a ?? b}}$`)
+    .replace(/(\d*\.?\d+)?\s?°/g, (_, d) => `$${d || ""}^{\\circ}$`)
+    .replace(TXT_TEX_RE, c => `$${TXT_TEX[c]}$`);
+}
+// plain text -> text with its maths in $…$ (what is already inside $…$ is left alone)
+export function textTex(s) {
+  const parts = String(s ?? "").replace(/\t/g, " ").split("$");
+  if (parts.length % 2 === 0) return parts.join("$").replace(/ {2,}/g, " ").trim();   // an odd number of $ signs: leave as it is
+  return parts.map((p, i) => i % 2 ? `$${p}$` : plainSegTex(p)).join("")
+    .replace(/\$\$/g, " ")                                                             // $a$$^{2}$ -> $a ^{2}$, $\pi$$r^{2}$ -> $\pi r^{2}$
+    .replace(/ {2,}/g, " ").trim();
+}
+// qs: questions in the shape of the Word / photo review screen ({type, text, opts, oimgs, reason, passage, ctitle, ans, img})
+export function questionsText(qs, title) {
+  const L = [], T = textTex;
+  if (String(title || "").trim()) L.push("Title: " + T(title));
+  let n = 0;
+  for (const q of qs) {
+    if (q.type === "CS") {        // the test app's case study block: "Case Study: title", passage, Q1 … "End Case Study"
+      L.push("Case Study" + (q.ctitle ? ": " + T(q.ctitle) : ""));
+      if (q.img) L.push("[Diagram: passage picture]");
+      String(q.passage || "").split("\n").map(T).filter(Boolean).forEach(l => L.push(l));
+      parseCase(q.text).items.forEach((it, i) => { for (let x = it, first = true; x; x = x.alt, first = false) {
+        if (!first) L.push("OR");
+        const pic = !!(x.pic || (q.oimgs && q.oimgs[x.k]));
+        caseItemText(x.plain ? { ...x, text: x.text.replace(/^\(?(?:[ivx]+|\d+)[.)]\s*/i, "") } : x, i + 1, pic).split("\n").map(T).filter(Boolean).forEach(l => L.push(l));
+      } });
+      L.push("End Case Study");
+      continue;
+    }
+    n++;
+    const lines = String(q.type === "AR" ? `Assertion (A): ${q.text || ""}\nReason (R): ${q.reason || ""}` : q.text || "").split("\n").map(T).filter(Boolean);
+    L.push(`${n}. ${lines[0] || ""}`.trim());
+    if (q.img) L.push("[Diagram: figure given with the question]");
+    lines.slice(1).forEach(l => L.push(l));
+    let opts = null, ans = String(q.ans || "").trim();
+    if (isMCQ(q.type)) opts = [0, 1, 2, 3].map(k => [T((q.opts || [])[k] || ""), q.oimgs && q.oimgs[k] ? `[Diagram: picture for option (${"abcd"[k]})]` : ""].filter(Boolean).join(" "));
+    else if (q.type === "AR") opts = AR_OPTS.slice();
+    else if (q.type === "TF") { opts = ["True", "False"]; const t = tfAns(ans); ans = t === "True" ? "a" : t === "False" ? "b" : ans; }
+    if (opts) {
+      opts.forEach((o, k) => L.push(`(${"abcd"[k]}) ${o}`.trim()));
+      const m = /^\(?([a-dA-D])\)?$/.exec(ans);
+      L.push("Answer: " + (m ? `(${m[1].toLowerCase()})` : "?"));
+    } else if (ans) L.push("Answer: " + T(ans));     // written questions keep the answer the file gives, and none is made up
+  }
+  return L.join("\n\n") + "\n";
+}

@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
-<link rel="stylesheet" href="app.css?v=5.5">
+<link rel="stylesheet" href="app.css?v=5.6">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -521,7 +521,13 @@
       </div>
       <p class="note">Check each question. Untick any you don't want and fix the type if it was guessed wrong. Each question can have its own concept. Rows marked in orange need a look.</p>
       <div id="wdList" class="wlist"></div>
-      <div class="bar" style="margin:0"><button class="btn" id="wdBack">Choose another file</button><span class="grow"></span><button class="btn primary" id="wdGo">Import ticked questions</button></div>
+      <div class="bar" style="margin:0"><button class="btn" id="wdBack">Choose another file</button><span class="grow"></span><button class="btn" id="wdTxt">Text Extraction</button><button class="btn primary" id="wdGo">Import ticked questions</button></div>
+    </div>
+    <div id="wdTextView" hidden style="display:grid;gap:10px">
+      <p class="note">The ticked questions as plain text, in the format of your test app: 1. question, (a) to (d) options, Answer: (b). Maths is written as $…$. Copy it, or download it as a .txt file.</p>
+      <label class="f">Title (optional)<input type="text" id="wdTxtTitle" placeholder="e.g. Class 11 Physics: Oscillations"></label>
+      <textarea id="wdTxtOut" class="txtout" spellcheck="false" aria-label="Extracted text"></textarea>
+      <div class="bar" style="margin:0"><button class="btn" id="wdTxtBack">Back to questions</button><span class="grow"></span><button class="btn" id="wdTxtCopy">Copy text</button><button class="btn primary" id="wdTxtSave">Download .txt</button></div>
     </div>
     <p class="note" id="wdMsg" role="status"></p>
   </div>
@@ -574,6 +580,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js" defer></script>
-<script type="module" src="app.js?v=5.5"></script>
+<script type="module" src="app.js?v=5.6"></script>
 </body>
 </html>
