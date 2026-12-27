@@ -92,6 +92,10 @@ select:focus-visible,input:focus-visible,textarea:focus-visible,button:focus-vis
 .ws-q .mtl td.l{white-space:nowrap;padding-right:2px;width:1%}
 .ws-q .mtl th:first-child,.ws-q .mtl td:first-child{padding-left:0}
 .ws-q .mtl th + th,.ws-q .mtl td:nth-child(3){border-left:1px solid #bbb}
+/* data table inside a question (made from a wide LaTeX array) */
+.dtab{border-collapse:collapse;max-width:100%;margin:4px 0 5px;text-align:center;text-align-last:auto;overflow-wrap:break-word}
+.dtab td{border:1px solid currentColor;padding:2px 7px;vertical-align:middle}
+.dtab td.nw{white-space:nowrap}
 .ws-q .og{display:grid;grid-template-columns:1fr 1fr;column-gap:10px}
 .ws-q .a{font-weight:700;margin-top:3px}
 .ws-q .ln{border-bottom:1px solid #999;height:22px}
