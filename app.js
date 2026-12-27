@@ -1,15 +1,15 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.7";
+import { createApi, DEMO } from "./api.js?v=5.8";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.7";
-import { SAMPLE } from "./sample-questions.js?v=5.7";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.7";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, DIFFS, diffOf, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.8";
+import { SAMPLE } from "./sample-questions.js?v=5.8";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.8";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.7";
+const APP_VERSION = "5.8";
 const APP_DATE = "23 Dec 2026";
 
 const $ = id => document.getElementById(id);
@@ -397,10 +397,15 @@ const SUBJECT_ICONS = {
   Science: { bg: "#fff3d4", svg: '<circle cx="24" cy="20" r="11" fill="#ffd36b" stroke="#b26500" stroke-width="2"/><path d="M19 34h10M20 38h8" stroke="#0e2a47" stroke-width="2.6" stroke-linecap="round"/><path d="M20 30v-4c-2-1-4-4-4-6M28 30v-4c2-1 4-4 4-6" fill="none" stroke="#b26500" stroke-width="2"/><path d="M24 4v3M38 8l-2 2M10 8l2 2M42 20h-3M6 20h3" stroke="#f4ae22" stroke-width="2.2" stroke-linecap="round"/>' },
   _: { bg: "#eef2f6", svg: '<path d="M10 10h12a4 4 0 0 1 4 4v24a3 3 0 0 0-3-3H10zM38 10H26a4 4 0 0 0-4 4v24a3 3 0 0 1 3-3h13z" fill="#fff" stroke="#0e2a47" stroke-width="2.2" stroke-linejoin="round"/>' }
 };
+const diffOpts = Object.entries(DIFFS);
+const diffChip = q => DIFFS[q.diff] ? `<span class="chip diff-${q.diff}">${DIFFS[q.diff]}</span>` : "";
 function initHome() {
   fillSel($("fClass"), CLASSES.map(c => [String(c), "Class " + roman(c)]));
   fillSel($("fType"), TYPE_ORDER.map(k => [k, TYPES[k]]), "All types");
   fillSel($("fMarks"), [1, 2, 3, 4, 5].map(m => [String(m), m + (m === 1 ? " mark" : " marks")]), "All marks");
+  fillSel($("fDiff"), [...diffOpts, ["none", "Not set"]], "All levels");
+  fillSel($("aDiff"), diffOpts, "Not set");
+  fillSel($("wdDiff"), diffOpts, "Not set");
   fillSel($("fSrc"), SOURCES.map(x => [x, x]), "All sources");
   fillSel($("wdSrc"), SOURCES.map(x => [x, x]), "None");
   const last = store.get("ws_last", { cls: "10" });
@@ -468,12 +473,12 @@ function renderChapters() {
 }
 $("chList").addEventListener("click", e => {
   const b = e.target.closest("[data-ch]"); if (!b) return;
-  nav.chapter = b.dataset.ch; $("fType").value = ""; $("fSrc").value = ""; $("fMarks").value = ""; $("fSearch").value = ""; fConcept = "";
+  nav.chapter = b.dataset.ch; $("fType").value = ""; $("fSrc").value = ""; $("fMarks").value = ""; $("fDiff").value = ""; $("fSearch").value = ""; fConcept = "";
   show("bank"); loadQuestions();
 });
 
 // ================= Questions of one chapter =================
-["fType", "fSrc", "fMarks"].forEach(id => $(id).onchange = renderList);
+["fType", "fSrc", "fMarks", "fDiff"].forEach(id => $(id).onchange = renderList);
 $("fSearch").addEventListener("input", renderList);
 async function loadQuestions() {
   const { cls, subject, chapter } = nav;
@@ -515,8 +520,8 @@ function renderConcepts() {
 $("cChips").addEventListener("click", e => { const b = e.target.closest("[data-con]"); if (!b) return; fConcept = b.dataset.con; renderList(); });
 function shown() {
   const t = $("fType").value, sr = $("fSrc").value, w = $("fSearch").value.trim().toLowerCase();
-  const mk = $("fMarks").value;
-  return usable().filter(q => (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) &&
+  const mk = $("fMarks").value, df = $("fDiff").value;
+  return usable().filter(q => (!t || (t === "PR" ? isProof(q) : q.type === t)) && (!sr || (q.src || []).some(x => x.s === sr)) && (!mk || +q.marks === +mk) && (!df || (df === "none" ? !q.diff : q.diff === df)) &&
     (!fConcept || (fConcept === "\u0000" ? !q.concept : sameName(q.concept, fConcept))) &&
     (!w || ((q.text || "") + " " + (q.case || "") + " " + (q.reason || "")).toLowerCase().includes(w)));
 }
@@ -528,7 +533,7 @@ function renderList() {
   $("mvBtn").hidden = !profile.admin || !list.length;
   $("qlist").innerHTML = list.length ? list.map(q => `<label class="q ${picked.has(q.id) ? "on" : ""}" data-id="${esc(q.id)}">
     <input type="checkbox" ${picked.has(q.id) ? "checked" : ""} aria-label="Use this question">
-    <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${hasSImg(q) ? `<span class="chip imgchip">Sub-question pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
+    <div class="txt"><div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span>${q.concept && !fConcept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}<span class="chip">${esc((q.exam || []).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${diffChip(q)}${q.proof && q.type !== "PR" ? `<span class="chip proofchip">Proof</span>` : ""}${q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}${hasOImg(q) ? `<span class="chip imgchip">Option pictures</span>` : ""}${hasSImg(q) ? `<span class="chip imgchip">Sub-question pictures</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}</div>
     ${q.ctitle ? `<div><b>${mt(q.ctitle)}</b></div>` : ""}${q.case ? `<div class="opts">${mt(q.case)}</div>` : ""}<div>${mt(q.text).replace(/\n/g, "<br>")}</div>
     ${q.type === "AR" ? `<div class="opts">R: ${mt(q.reason)}</div>` : ""}${q.type === "TF" ? `<div class="opts">(True / False)</div>` : ""}
     ${q.hasImg ? `<img class="qthumb${imgCache[q.id] ? "" : " loading"}" data-qimg="${esc(q.id)}" alt="Diagram, tap to enlarge"${imgCache[q.id] ? ` src="${imgCache[q.id]}"` : ""}>` : ""}
@@ -713,7 +718,7 @@ function dupDialog(nq, matches, step) {
       const opts = isMCQ(q.type) ? `<ol class="dopts" type="a">${(q.opts || []).map((o, k) => `<li${String(q.ans || "").toLowerCase() === "abcd"[k] ? ' class="ok"' : ""}>${mt(o)}${hasOImg(q) && oSrc(q, k) ? `<img class="wothumb" src="${oSrc(q, k)}" alt="">` : ""}</li>`).join("")}</ol>` : "";
       return `<div class="dupc${c.isNew ? " isnew" : ""}" data-i="${i}">
         <div class="dtop"><label class="dkeep"><input type="checkbox" checked data-k="${i}"><span>Keep</span></label>${tag}<label class="dword"><input type="radio" name="dupWord" value="${i}"><span>Use this wording</span></label></div>
-        <div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span><span class="chip">${esc(normExam(q.exam, q.src).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}${q.concept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}</div>
+        <div class="chips"><span class="chip t">${TYPES[q.type] || esc(q.type)}</span><span class="chip">${esc(normExam(q.exam, q.src).join(" · "))}</span>${q.marks ? `<span class="chip">${esc(q.marks)} mark${q.marks == 1 ? "" : "s"}</span>` : ""}${diffChip(q)}${q.src && q.src.length ? `<span class="chip srcchip">${esc(srcText(q))}</span>` : ""}${q.concept ? `<span class="chip conchip">${esc(q.concept)}</span>` : ""}</div>
         ${q.case ? `<div class="dtxt dcase">${mt(q.case)}</div>` : ""}<div class="dtxt">${mt(q.text)}</div>${q.type === "AR" && q.reason ? `<div class="dtxt"><b>R:</b> ${mt(q.reason)}</div>` : ""}${opts}
         ${img ? `<img class="dimg" src="${img}" alt="Diagram">` : q.hasImg ? `<span class="chip imgchip">Diagram</span>` : ""}
         ${!isMCQ(q.type) && q.ans ? `<div class="dans">Answer: ${mt(q.ans)}</div>` : ""}</div>`; }).join("");
@@ -733,7 +738,8 @@ function dupDialog(nq, matches, step) {
       const exam = normExam(group.flatMap(c => c.q.exam || []), src);
       const ans = keep.q.ans || (group.find(c => c.q.type === keep.q.type && c.q.ans) || {}).q?.ans || "";
       const concept = keep.q.concept || (group.find(c => c.q.concept) || {}).q?.concept || "";
-      done({ act: "merge", keepNew: !!keep.isNew, keeper: keep.isNew ? null : keep.q, src, exam, ans, concept,
+      const diff = keep.q.diff || (group.find(c => c.q.diff) || {}).q?.diff || "";
+      done({ act: "merge", keepNew: !!keep.isNew, keeper: keep.isNew ? null : keep.q, src, exam, ans, concept, diff,
         del: cards.filter((c, i) => !c.isNew && c !== keep).map(c => c.q) }); };
     $("dupModal").hidden = false; $("dupList").scrollTop = 0;
   });
@@ -755,7 +761,7 @@ async function dedupe(list, opts = {}) {
     if (r.act === "cancel") return null;
     r.del.forEach(o => { out.del.set(o.id, o); out.upd.delete(o.id); });
     if (r.act === "save") { if (r.keepNew) out.keep.push(q); else if (opts.editing) out.dropSelf = true; continue; }
-    const patch = { src: r.src, exam: r.exam, ...(r.ans ? { ans: r.ans } : {}), ...(r.concept ? { concept: r.concept } : {}) };
+    const patch = { src: r.src, exam: r.exam, ...(r.ans ? { ans: r.ans } : {}), ...(r.concept ? { concept: r.concept } : {}), ...(r.diff ? { diff: r.diff } : {}) };
     if (r.keepNew) out.keep.push({ ...q, ...patch });
     else { out.upd.set(r.keeper.id, { ...r.keeper, ...patch }); if (opts.editing) out.dropSelf = true; }
   }
@@ -966,7 +972,7 @@ $("aChapter").onchange=()=>{$("aChapterNew").hidden=$("aChapter").value!==NEW;if
 $("aConcept").onchange=()=>{$("aConceptNew").hidden=$("aConcept").value!==NEW;if(!$("aConceptNew").hidden)$("aConceptNew").focus()};
 let addKeep=null;   // remember the last chapter/concept so several questions can be added in a row
 let editing=null;   // the question being edited, or null when adding a new one
-const ADD_FIELDS=["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"];
+const ADD_FIELDS=["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aDiff","aChapterNew","aConceptNew"];
 function clearAddForm(){ADD_FIELDS.forEach(i=>$(i).value="");$("aSrcRows").innerHTML="";aImg=null;$("aImgW").value="70";aImgUI();$("aErr").textContent="";$("aImgMsg").textContent="";$("aPasteNote").hidden=true;aOImg=[null,null,null,null];$("aOW").value="60";oImgUI();aSImg=[];subPicUI()}
 function addMode(isEdit){$("addTitle").textContent=isEdit?"Edit question":"Add a question";$("addSave").textContent=isEdit?"Save changes":"Save question"}
 $("addOpen").onclick=()=>{if(editing){editing=null;clearAddForm();setEx("aExam",["CBSE"])}addMode(false);$("addModal").hidden=false;
@@ -1074,7 +1080,7 @@ async function openEdit(q){
   $("aType").value=q.type;addTypeUI();
   setEx("aExam",q.exam||[]);$("aClass").value=String(q.cls);
   addFill(0,{subject:q.subject,chapter:q.chapter,concept:q.concept||""});
-  $("aMarks").value=q.marks??"";$("aText").value=q.text||"";$("aReason").value=q.reason||"";$("aCase").value=q.case||"";$("aCTitle").value=q.ctitle||"";$("aAns").value=q.ans||"";
+  $("aMarks").value=q.marks??"";$("aDiff").value=q.diff||"";$("aText").value=q.text||"";$("aReason").value=q.reason||"";$("aCase").value=q.case||"";$("aCTitle").value=q.ctitle||"";$("aAns").value=q.ans||"";
   if(isMCQ(q.type))(q.opts||[]).forEach((o,i)=>{if(i<4)$("aO"+i).value=o});ansPickUI();
   (q.src||[]).forEach(x=>srcRow(x.s,x.y));
   $("aImgW").value=String(q.imgW||70);aImgWUI();
@@ -1108,6 +1114,7 @@ $("addSave").onclick=async()=>{
   if(!q.exam.length)q.exam=["CBSE"];
   if(isMCQ(t))q.opts=opts; if(t==="AR"){q.opts=AR_OPTS;q.reason=$("aReason").value.trim()} if(t==="CS"){q.case=$("aCase").value.trim();if($("aCTitle").value.trim())q.ctitle=$("aCTitle").value.trim()}
   if(concept)q.concept=concept;
+  if($("aDiff").value)q.diff=$("aDiff").value;
   if(aImg){q.img=aImg.src;q.imgAR=aImg.ar;q.imgW=+$("aImgW").value}
   if(isMCQ(t)&&aOImg.some(Boolean)){q.oimg=aOImg.map(o=>o?+o.ar.toFixed(4):0);q.oimgs=aOImg.map(o=>o?(o.existing?"keep":o.src):null);q.oimgW=+$("aOW").value}
   else if(t==="CS"&&aSImg.some(Boolean)){const n=caseSlots(parseCase(text).items).length,m=Math.max(n,(editing&&editing.oimg||[]).length);
@@ -1132,7 +1139,7 @@ $("addSave").onclick=async()=>{
   $("addSave").disabled=true;$("aErr").textContent="Saving…";
   try{await saveToBank(d.keep)}catch(err){$("aErr").textContent="Could not save. Check your internet and try again.";$("addSave").disabled=false;return}
   $("addSave").disabled=false;
-  ["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aChapterNew","aConceptNew"].forEach(i=>$(i).value="");aSImg=[];subPicUI();
+  ["aText","aReason","aCase","aCTitle","aO0","aO1","aO2","aO3","aAns","aDiff","aChapterNew","aConceptNew"].forEach(i=>$(i).value="");aSImg=[];subPicUI();
   addKeep={cls:q.cls,subject:q.subject,chapter:q.chapter,concept:q.concept||""};$("aSrcRows").innerHTML="";aImg=null;aImgUI();$("aErr").textContent="";$("addModal").hidden=true;
   toast(r.deleted||r.merged?"Question saved · "+dedupeNote(r,0):"Question saved to the bank");
 };
@@ -1188,7 +1195,7 @@ function rowsToQuestions(rows,images){
   const head=rows[0].map(norm);const map=head.map(h=>COLS[h]);
   if(!map.includes("text")||!map.includes("type")){probs.push("Header row not found. Keep the template's first row (Exam, Class, Subject, Chapter, Concept, Type, Question…).");return {out,probs}}
   const isExample=r=>/^which vessel carries deoxygenated|^fishes have only two|^why is it necessary to separate|^draw a labelled diagram of a sectional|^\(i\) what do the two numbers|^in the circuit shown, what is the reading|^a ball is thrown vertically upward with speed 20|^the si unit of electric resistance is _|^resistivity of a wire depends on its length\.|^a ball is dropped from a height of 45 m|^prove that a line drawn parallel to one side|^give reason: the walls of the ventricles/i.test(r.text||"");
-  let skipped=0;
+  let skipped=0,badDiff=0;
   rows.slice(1).forEach((r,ix)=>{const n=ix+2,v={};map.forEach((k,i)=>{if(k)v[k]=String(r[i]??"").trim()});
     if(!Object.values(v).some(Boolean))return;
     if(isExample(v)){skipped++;return}
@@ -1217,8 +1224,10 @@ function rowsToQuestions(rows,images){
     if(img){q.img=img.src;q.imgAR=img.ar;q.imgW=sizePct(v.imgSize)}
     const src=parseSources(v.src,v.year);if(src.length)q.src=src;
     if(concept)q.concept=concept;
+    const diff=diffOf(v.diff);if(diff)q.diff=diff;else if(v.diff)badDiff++;
     out.push(q)});
   const notes=[];if(skipped)notes.push(`${skipped} yellow example row${skipped>1?"s":""} from the template skipped.`);
+  if(badDiff)notes.push(`${badDiff} question${badDiff>1?"s have":" has"} a Difficulty that is not Easy, Moderate or Hard, so it is left as Not set.`);
   if(newCh.size||newCon.size)notes.push(`New in the syllabus: ${[newCh.size?`${newCh.size} chapter${newCh.size>1?"s":""}`:"",newCon.size?`${newCon.size} concept${newCon.size>1?"s":""}`:""].filter(Boolean).join(" and ")}. They will be added when you import. If that is a spelling mistake, fix the sheet first.`);
   return {out,probs,note:notes.join(" ")};
 }
@@ -1500,6 +1509,7 @@ function wdRender(){const {qs}=wdData;
     <label class="check"><input type="checkbox" data-i="${i}" class="wdUse" ${q.use?"checked":""}> <b>Q${q.n}</b></label>
     <select data-i="${i}" class="wdType" aria-label="Question type">${TYPE_ORDER.map(k=>`<option value="${k}" ${k===q.type?"selected":""}>${TYPES[k]}</option>`).join("")}</select>
     <select data-i="${i}" class="wdCon" aria-label="Concept for Q${q.n}"><option value="">Concept: same as above</option><option value="\u0000" ${q.concept==="\u0000"?"selected":""}>No concept</option>${cons.map(c=>`<option value="${esc(c)}" ${q.concept===c?"selected":""}>${esc(c)}</option>`).join("")}</select>
+    <select data-i="${i}" class="wdDf" aria-label="Difficulty for Q${q.n}"><option value="">Difficulty: same as above</option>${diffOpts.map(([k,t])=>`<option value="${k}" ${q.diff===k?"selected":""}>${t}</option>`).join("")}</select>
     <div class="wtxt">${q.ctitle?`<b>${esc(q.ctitle)}</b><br>`:""}${q.passage?`<div class="opts">${esc(q.passage).slice(0,160)}…</div>`:""}${mt(q.type==="AR"?"A: "+q.text:q.text).replace(/\n/g,"<br>")}
       ${q.type==="AR"?`<div class="opts">R: ${mt(q.reason)}</div>`:""}
       ${isMCQ(q.type)?`<div class="opts">${q.opts.map((o,j)=>"abcd"[j]+") "+(o?mt(o):q.oimgs&&q.oimgs[j]?"":"<i>missing</i>")+(q.oimgs&&q.oimgs[j]?`<img class="wothumb" src="${q.oimgs[j].src}" alt="Option ${"abcd"[j]} picture">`:"")).join(" &nbsp; ")}</div>`:""}
@@ -1516,6 +1526,7 @@ $("wdList").addEventListener("change",e=>{const i=+e.target.dataset.i;if(Number.
   if(e.target.classList.contains("wdUse"))wdData.qs[i].use=e.target.checked;
   if(e.target.classList.contains("wdType")){wdData.qs[i].type=e.target.value;}
   if(e.target.classList.contains("wdCon")){wdData.qs[i].concept=e.target.value;}
+  if(e.target.classList.contains("wdDf"))wdData.qs[i].diff=e.target.value;
   $("wdGo").disabled=!wdData.qs.some(q=>q.use)});
 $("wdFile").addEventListener("change",async e=>{const f=e.target.files&&e.target.files[0];setTimeout(()=>{e.target.value=""},0);if(!f)return;
   if(/\.doc$/i.test(f.name)){$("wdMsg").textContent="This is an old .doc file. Open it in Word and use Save As → Word Document (.docx), then try again.";return}
@@ -1526,7 +1537,7 @@ $("wdFile").addEventListener("change",async e=>{const f=e.target.files&&e.target
     let ch=m.chapter||"";const sub=subjNames(+$("wdCls").value).find(s=>sameName(s,m.subject||nav.subject))||"";
     if(!ch&&m.concept&&sub){const hit=chapList(+$("wdCls").value,sub,true).find(c=>sameName(c.n,m.concept)||findItem(c.k,m.concept));if(hit){ch=hit.n;if(sameName(hit.n,m.concept))m.concept=""}}
     if(!ch&&!m.concept)ch=nav.chapter||"";
-    wdFill(0,{subject:sub,chapter:ch,concept:m.concept||""});wdRender()}
+    $("wdDiff").value="";wdFill(0,{subject:sub,chapter:ch,concept:m.concept||""});wdRender()}
   catch(err){$("wdMsg").textContent=err&&err.message==="nozip"?"The Word reader did not load. Check your internet and reopen the page.":"Could not read that file. Make sure it is a .docx Word file."}});
 $("wdGo").onclick=async()=>{const cls=+$("wdCls").value,subject=$("wdSubject").value,chapter=pickVal($("wdChapter"),$("wdChapterNew")),topCon=pickVal($("wdConcept"),$("wdConceptNew"));
   if(!subject){$("wdMsg").textContent="This class has no subjects. Add one in Admin → Syllabus.";return}
@@ -1539,7 +1550,7 @@ $("wdGo").onclick=async()=>{const cls=+$("wdCls").value,subject=$("wdSubject").v
     if(isMCQ(q.type)&&q.oimgs&&q.oimgs.some(Boolean)){o.oimg=q.oimgs.map(x=>x?+x.ar.toFixed(4):0);o.oimgs=q.oimgs.map(x=>x?x.src:null);o.oimgW=60}
     const common=$("wdSrc").value?[{s:$("wdSrc").value,y:/^(19|20)\d{2}$/.test($("wdYear").value.trim())?$("wdYear").value.trim():""}]:[];
     const sr=q.src&&q.src.length?q.src:common;if(sr.length)o.src=sr;
-    const con=q.concept==="\u0000"?"":q.concept||topCon;if(con)o.concept=con;return o});
+    const con=q.concept==="\u0000"?"":q.concept||topCon;if(con)o.concept=con;const df=q.diff||$("wdDiff").value;if(df)o.diff=df;return o});
   for(const o of add)if(o.oimgs)o.oimgs=await Promise.all(o.oimgs.map(d=>d?shrinkData(d,o.type==="CS"?900:OPT_PX):null));   // option pictures: 500 px, case study sub-question pictures: 900 px
   const b=$("wdGo");b.disabled=true;$("wdMsg").textContent="Checking for similar questions…";
   try{const d=await dedupe(add);if(!d){$("wdMsg").textContent="Import cancelled. Nothing was changed.";return}
@@ -2491,7 +2502,7 @@ $("phFiles").addEventListener("change", async e => {
   $("phModal").hidden = true; $("wdTitle").textContent = "Import from photo";
   wdFileName = ""; $("wdModal").hidden = false; $("wdStart").hidden = true; $("wdReview").hidden = false; $("wdTextView").hidden = true; $("wdMsg").textContent = fail ? `${fail} photo(s) could not be read.` : "";
   $("wdCls").value = String(nav.cls || 10); $("wdChapterNew").value = ""; $("wdConceptNew").value = "";
-  wdFill(0, { subject: nav.subject, chapter: nav.chapter || "", concept: topic }); wdRender();
+  $("wdDiff").value = ""; wdFill(0, { subject: nav.subject, chapter: nav.chapter || "", concept: topic }); wdRender();
 });
 
 // ================= Admin: bring old questions to the new types =================

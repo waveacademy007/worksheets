@@ -13,6 +13,9 @@ export const isProof=q=>q.type==="PR"||!!q.proof;
 export const tfAns=a=>/^\s*t(rue)?\s*$/i.test(a||"")?"True":/^\s*f(alse)?\s*$/i.test(a||"")?"False":(a||"");
 export const AR_OPTS=["Both A and R are true and R is the correct explanation of A.","Both A and R are true but R is not the correct explanation of A.","A is true but R is false.","A is false but R is true."];
 export const CLASSES=[9,10,11,12];
+// How hard a question is (q.diff). Older questions have none.
+export const DIFFS={easy:"Easy",moderate:"Moderate",hard:"Hard"};
+export const diffOf=t=>{const s=String(t||"").trim().toLowerCase();return {medium:"moderate",average:"moderate",difficult:"hard",tough:"hard"}[s]||(Object.hasOwn(DIFFS,s)?s:"")};
 
 // Plain "JEE" is not offered: typed "JEE" is read as JEE Main.
 // Where a question comes from. A question can have several, each with an optional year.

@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
-<link rel="stylesheet" href="app.css?v=5.7">
+<link rel="stylesheet" href="app.css?v=5.8">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -121,6 +121,7 @@
       <select id="fType" aria-label="Question type"></select>
       <select id="fSrc" aria-label="Source"></select>
       <select id="fMarks" aria-label="Marks"></select>
+      <select id="fDiff" aria-label="Difficulty"></select>
       <input type="search" id="fSearch" placeholder="Search in this chapter" aria-label="Search">
     </div>
     <div class="cchips" id="cChips" role="group" aria-label="Concepts" hidden></div>
@@ -451,6 +452,7 @@
         <label class="f">Chapter<select id="aChapter"></select><input type="text" id="aChapterNew" placeholder="New chapter name" hidden></label>
         <label class="f">Concept<select id="aConcept"></select><input type="text" id="aConceptNew" placeholder="New concept name" hidden></label>
         <label class="f">Marks<input type="text" id="aMarks" value="1"></label>
+        <label class="f">Difficulty<select id="aDiff"></select></label>
       </div>
       <label class="f" id="aCTitleL" hidden>Case study title (optional)<input type="text" id="aCTitle"></label>
       <label class="f" id="aCaseL" hidden>Case passage<textarea id="aCase"></textarea></label>
@@ -519,8 +521,9 @@
         <label class="f">Subject<select id="wdSubject"></select></label>
         <label class="f">Chapter<select id="wdChapter"></select><input type="text" id="wdChapterNew" placeholder="New chapter name" hidden></label>
         <label class="f">Concept (for all)<select id="wdConcept"></select><input type="text" id="wdConceptNew" placeholder="New concept name" hidden></label>
+        <label class="f">Difficulty (for all)<select id="wdDiff"></select></label>
       </div>
-      <p class="note">Check each question. Untick any you don't want and fix the type if it was guessed wrong. Each question can have its own concept. Rows marked in orange need a look.</p>
+      <p class="note">Check each question. Untick any you don't want and fix the type if it was guessed wrong. Each question can have its own concept and difficulty. Rows marked in orange need a look.</p>
       <div id="wdList" class="wlist"></div>
       <div class="bar" style="margin:0"><button class="btn" id="wdBack">Choose another file</button><span class="grow"></span><button class="btn" id="wdTxt">Text Extraction</button><button class="btn primary" id="wdGo">Import ticked questions</button></div>
     </div>
@@ -581,6 +584,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js" defer></script>
-<script type="module" src="app.js?v=5.7"></script>
+<script type="module" src="app.js?v=5.8"></script>
 </body>
 </html>

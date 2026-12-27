@@ -4,7 +4,7 @@
 // Firestore layout:
 //   users/{uid}      { email, name, createdAt, planUntil (Timestamp|null), branding {...} }
 //   admins/{uid}     {}   <- create this document by hand in the console to make yourself admin
-//   questions/{id}   { exam[], cls, subject, chapter, type, text, opts[], reason, case, ans, marks, hasImg, imgAR, imgW, createdAt }
+//   questions/{id}   { exam[], cls, subject, chapter, type, text, opts[], reason, case, ans, marks, diff, hasImg, imgAR, imgW, createdAt }
 //   qimages/{id}     { data }   <- diagram as a compressed data URL (free plan has no Cloud Storage)
 //   meta/chapters    { c: { "10|Physics": ["Electricity", ...] } }   <- chapters that have questions
 //   meta/syllabus    { s: {...subjects per class}, c: {...chapters + concepts} }  (see syllabus.js)
