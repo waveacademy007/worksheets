@@ -17,7 +17,7 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@400;700&display=swap">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Arimo:wght@500&display=swap">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
-<link rel="stylesheet" href="app.css?v=5.9">
+<link rel="stylesheet" href="app.css?v=5.10">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" defer></script>
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="icon-192.png">
@@ -143,6 +143,12 @@
       <button class="btn" id="wsClear">Start new</button>
     </div>
     <p class="note" id="draftNote" hidden></p>
+    <div class="panel bpbox">
+      <div class="bphead"><div><b>Maths X question paper</b><span>CBSE sample paper format: 38 questions, 80 marks, Sections A to E</span></div>
+        <button class="btn primary" type="button" id="bpMake">Make question paper</button></div>
+      <div class="note" id="bpInfo" hidden></div>
+      <button class="link" type="button" id="bpOff" hidden>Use the normal worksheet format</button>
+    </div>
     <div class="panel">
       <div class="row2">
         <label class="f">Class line<input type="text" id="wClass"></label>
@@ -360,6 +366,14 @@
     <p class="note" id="fmtMsg" role="status"></p>
   </div>
 </div>
+<div class="modal" id="bpModal" hidden role="dialog" aria-modal="true" aria-labelledby="bpTitle">
+  <div class="mbox">
+    <div class="mhead"><h2 id="bpTitle">Take the questions from</h2><button class="btn" id="bpX" aria-label="Close">✕</button></div>
+    <div class="bplist" id="bpList"></div>
+    <p class="note" id="bpMsg" role="status"></p>
+  </div>
+</div>
+
 <div class="modal" id="draftModal" hidden role="dialog" aria-modal="true" aria-labelledby="dmTitle">
   <div class="mbox">
     <div class="mhead"><h2 id="dmTitle">Save as draft</h2><button class="btn" id="dmX" aria-label="Close">✕</button></div>
@@ -584,6 +598,6 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js" defer></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js" defer></script>
 <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@4.0.1/dist/pptxgen.bundle.js" defer></script>
-<script type="module" src="app.js?v=5.9"></script>
+<script type="module" src="app.js?v=5.10"></script>
 </body>
 </html>
