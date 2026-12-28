@@ -1,16 +1,17 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.9";
+import { createApi, DEMO } from "./api.js?v=5.10";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, DIFFS, diffOf, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.9";
-import { SAMPLE } from "./sample-questions.js?v=5.9";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.9";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, DIFFS, diffOf, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.10";
+import { SAMPLE } from "./sample-questions.js?v=5.10";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.10";
+import { choosePaper, placeOf, hasOwnOr, session, paperTitle, instructions, SEC_MARKS } from "./board-paper.js?v=5.10";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.9";
-const APP_DATE = "27 Dec 2026";
+const APP_VERSION = "5.10";
+const APP_DATE = "28 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -26,7 +27,7 @@ function texHTML(tex) {
 // KaTeX draws an array on one unbreakable line, so a wide one is cut off at the edge of the column. A table that is too
 // wide becomes a real table whose cells can wrap; when it has more columns than rows it is also turned on its side
 // (a two-row table becomes two columns, going down). fitWide() shrinks whatever is still too wide on the sheet.
-const TAB_W = 250;   // px free for a table in a worksheet column, after the question number and the marks
+let TAB_W = 250;   // px free for a table in a worksheet column, after the question number and the marks
 const TEXT_CMD = /\\(text|textbf|textrm|textit|mbox)\s*\{((?:[^{}\\]|\\[%&_#, ])*)\}/g;
 const ARG = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}";                       // {…} with one level of braces inside
 // split at a top-level "&" or "\\" (never inside braces or an inner \begin…\end)
@@ -171,7 +172,7 @@ const FONTS = {
 };
 const DEFAULTS = { academy: "", teacher: "", phone: "", wm: "", logo: "", logoSize: 25, cls: "", topic: "",
   group: false, marks: false, key: true, wmOn: true, srcOn: false, font: "garamond", qScale: 100, imgSizes: {},
-  tp: false, tpTime: "", tpMM: "", tpIns: "", tpNeg: "1", tpAns: true, tpEval: true };
+  tp: false, tpTime: "", tpMM: "", tpIns: "", tpNeg: "1", tpAns: true, tpEval: true, bp: null };
 // Test paper: default instructions (teacher can change them; empty = no box)
 const TP_INS = "All questions are compulsory.\nMarks for each question are shown against it.\nUse of calculator is not allowed.";
 DEFAULTS.tpIns = TP_INS;
@@ -895,7 +896,13 @@ function csHTML(q) {
     + (sSrc(q, it.k) ? `<div class="qimg"><img src="${sSrc(q, it.k)}" alt="" style="width:${W}%;aspect-ratio:${q.oimg[it.k] || 1.5}"></div>` : hasSImg(q) && q.oimg[it.k] ? `<div class="qimg"><div class="oimiss" style="width:${W}%;aspect-ratio:${q.oimg[it.k]}"></div></div>` : "")
     + (it.mcq ? optsHTML(it.opts) : "");
   return items.map((it, i) => { if (it.plain) return one(it, "");
-    const lab = `<b class="csn">(${ROMAN[i] || i + 1})</b> `; let h = one(it, lab);
+    const rn = `(${ROMAN[i] || i + 1})`;
+    if (bpDraw) {   // board paper: "(iii) (A) … OR (iii) (B) …", marks 1, 1, 2 in the marks column
+      const mk = items.length === 3 ? [1, 1, 2][i] : items.length === 4 ? 1 : 0, L = t => `${mk ? `<span class="bpm">${mk}</span>` : ""}<b class="csn">${rn}${t ? ` (${t})` : ""}</b> `;
+      let h = one(it, L(it.alt ? "A" : "")), k = 1; for (let a = it.alt; a; a = a.alt) h += `<div class="s csor">OR</div>` + one(a, L("ABCD"[k++]));
+      return h;
+    }
+    const lab = `<b class="csn">${rn}</b> `; let h = one(it, lab);
     for (let a = it.alt; a; a = a.alt) h += `<div class="s csor">OR</div>` + one(a, lab);
     return h; }).join("");
 }
@@ -904,7 +911,7 @@ function oLayout(q, list) { const W = q.oimgW || 60, short = list.every(o => !o 
 function oGridHTML(q, list, lab) {
   const { per, pct } = oLayout(q, list);
   const cell = (o, i) => { const s = oSrc(q, i), ar = q.oimg[i] || 1;
-    return `<div class="oi"><span class="l"${lab ? ` style="${lab}"` : ""}>${"abcd"[i]})</span><div class="ob">${o ? `<div>${mt(o)}</div>` : ""}${s ? `<img src="${s}" alt="" style="width:${pct}%;aspect-ratio:${ar}">` : q.oimg[i] ? `<div class="oimiss" style="width:${pct}%;aspect-ratio:${ar}"></div>` : ""}</div></div>`; };
+    return `<div class="oi"><span class="l"${lab ? ` style="${lab}"` : ""}>${optL(i)}</span><div class="ob">${o ? `<div>${mt(o)}</div>` : ""}${s ? `<img src="${s}" alt="" style="width:${pct}%;aspect-ratio:${ar}">` : q.oimg[i] ? `<div class="oimiss" style="width:${pct}%;aspect-ratio:${ar}"></div>` : ""}</div></div>`; };
   const rows = []; for (let i = 0; i < list.length; i += per) rows.push(`<div class="ogi c${per}">${list.slice(i, i + per).map((o, j) => cell(o, i + j)).join("")}</div>`);
   return rows;
 }
@@ -916,7 +923,7 @@ async function loadPickedImages() {
 // ================= My Worksheets & Drafts =================
 let currentDraft = null;           // {id, name} while editing a draft
 let lastSavedSig = "";
-const WS_KEYS = ["cls", "topic", "group", "marks", "key", "wmOn", "srcOn", "font", "qScale", "imgSizes", "tp", "tpTime", "tpMM", "tpIns", "tpNeg", "tpAns", "tpEval"];
+const WS_KEYS = ["cls", "topic", "group", "marks", "key", "wmOn", "srcOn", "font", "qScale", "imgSizes", "tp", "tpTime", "tpMM", "tpIns", "tpNeg", "tpAns", "tpEval", "bp"];
 // Diagram size: the teacher's choice for this worksheet, else the admin's default
 const effW = q => ((settings.imgSizes || {})[q.id]) || q.imgW || 70;
 function snapshot(kind, name) {
@@ -947,7 +954,7 @@ $("wsClear").onclick = () => {
   const b = $("wsClear");
   if (picked.size && b.dataset.armed !== "1") { b.dataset.armed = "1"; b.textContent = "Tap again to clear"; setTimeout(() => { b.dataset.armed = ""; b.textContent = "Start new"; }, 4000); return; }
   b.dataset.armed = ""; b.textContent = "Start new";
-  picked.clear(); savePicked(); currentDraft = null; store.set("ws_draft_" + user.uid, null); settings.imgSizes = {}; settings.tpTime = ""; settings.tpMM = ""; $("wTpTime").value = ""; $("wTpMM").value = "";
+  bpEnd(); picked.clear(); savePicked(); currentDraft = null; store.set("ws_draft_" + user.uid, null); settings.imgSizes = {}; settings.tpTime = ""; settings.tpMM = ""; $("wTpTime").value = ""; $("wTpMM").value = "";
   settings.topic = ""; settings.cls = ""; $("wTopic").value = ""; $("wClass").value = ""; saveSet();
   updateCounts(true); renderPreview(); $("draftNote").hidden = true; toast("Started a new worksheet");
 };
@@ -965,7 +972,7 @@ async function renderWorksheets(kind) {
 async function openWorksheet(id, thenPdf) {
   const w = await api.getWorksheet(id); if (!w) { toast("That worksheet was not found"); return; }
   picked = new Map((w.questions || []).map(q => [q.id, q])); savePicked();
-  Object.assign(settings, w.ws || {}); settings.imgSizes = { ...((w.ws || {}).imgSizes || {}) }; fillSettingsUI(); saveSet();
+  bpEnd(); Object.assign(settings, { bp: null }, w.ws || {}); settings.imgSizes = { ...((w.ws || {}).imgSizes || {}) }; fillSettingsUI(); saveSet();
   currentDraft = w.kind === "draft" ? { id: w.id, name: w.name } : null; store.set("ws_draft_" + user.uid, currentDraft);
   lastSavedSig = w.kind === "saved" ? [...picked.keys()].join(",") + "|" + settings.topic + "|" + settings.cls : "";
   updateCounts(true); show("ws");
@@ -1763,9 +1770,12 @@ function tpHTML(){const v=tpVals(),ins=String(settings.tpIns||"").split("\n").ma
   return `<div class="tp-strip"><span>Time: ${esc(v.time)}</span><span>M.M.: ${esc(v.mm)}</span></div>
   <div class="tp-stu"><span>Name:<i></i></span><span class="dt">Date:<i></i></span></div>
   ${ins.length?`<div class="tp-ins"><b>General Instructions</b><ol>${ins.map(x=>`<li>${mt(x)}</li>`).join("")}</ol></div>`:""}`}
+let bpDraw=false;const optL=i=>bpDraw?`(${"ABCD"[i]})`:`${"abcd"[i]})`;   // bpDraw: a board paper is being drawn
 let mctx;function textW(s){if(!mctx){mctx=document.createElement("canvas").getContext("2d")}mctx.font=curFont().size+'px '+curFont().fam;return mctx.measureText(s).width}
 // option column is ~300px wide; if every option fits in half of it, show two per line
-function optsHTML(list){const one=(o,i)=>`<div class="o"><span class="l">${"abcd"[i]})</span><span>${mt(o)}</span></div>`;
+function optsHTML(list){const one=(o,i)=>`<div class="o"><span class="l">${optL(i)}</span><span>${mt(o)}</span></div>`;
+  if(bpDraw){const w=Math.max(...list.map(o=>textW(plain(o))*(hasMath(o)?1.25:1))),per=w<=100?4:w<=235?2:1;   // full-width page: four, two or one in a line
+    if(per===1)return list.map(one).join("");let h="";for(let i=0;i<list.length;i+=per)h+=`<div class="og c${per}">${list.slice(i,i+per).map((o,j)=>one(o,i+j)).join("")}</div>`;return h}
   // half column = ~145px, minus 22px label = ~123px for text; keep a safety margin so nothing wraps
   const short=list.every(o=>textW(plain(o))*(hasMath(o)?1.25:1)<=112);
   if(!short)return list.map(one).join("");
@@ -1837,7 +1847,7 @@ function wsSort(qs){return qs.slice().sort((a,b)=>secOf(a)-secOf(b)||TYPE_ORDER.
 function secLetter(m,qs){if([1,2,3,4,5].includes(m))return "ABCDE"[m-1];
   const extra=[...new Set(qs.map(secOf))].filter(x=>![1,2,3,4,5].includes(x)).sort((a,b)=>a-b);return String.fromCharCode(70+extra.indexOf(m))}
 // Answer as it goes in the key table: T / F for True-False
-function keyAns(q){const a=String(q.ans||"").trim();if(!a)return "–";if(q.type==="TF"){const t=tfAns(a);return t==="True"?"T":t==="False"?"F":t}return a}
+function keyAns(q){const a=String(q.ans||"").trim();if(!a)return "–";if(bpDraw&&/^[a-d]$/i.test(a))return a.toUpperCase();if(q.type==="TF"){const t=tfAns(a);return t==="True"?"T":t==="False"?"F":t}return a}
 // Split question q so that everything above `limit` (px) stays; returns the continuation question, or null if nothing fits.
 function splitQ(q,limit){
   const qc=q.querySelector(".qc");const blocks=[...qc.children];
@@ -1863,7 +1873,31 @@ function splitQ(q,limit){
   blocks.slice(cont?i+1:i).forEach(x=>rqc.appendChild(x));
   return rq;
 }
+// Answer key blocks for [{n: "5" or "21(A)", q}]
+function keyItems(list){
+  const items=[];
+  // short answers (MCQ, FB, T/F, AR, Numerical) in a table; written answers listed below it
+  const all=list.filter(x=>!isProof(x.q));   // proving questions have no key entry
+  const obj=all.filter(x=>KEY_TABLE.has(x.q.type)),wr=all.filter(x=>!KEY_TABLE.has(x.q.type));
+  if(obj.length||wr.length){
+    const h=document.createElement("div");h.className="ws-sec";h.textContent="Answer Key";items.push(h);
+    const mx=Math.max(0,...obj.map(x=>keyAns(x.q).length)),per=mx<=2?8:mx<=4?6:mx<=8?4:3;   // fewer, wider cells for longer answers
+    for(let i=0;i<obj.length;i+=per){
+      const part=obj.slice(i,i+per);while(part.length<per)part.push(null);
+      const t=document.createElement("table");t.className="ws-ktab atom";
+      t.innerHTML=`<tr><th>Q.</th>${part.map(x=>`<td>${x?x.n:""}</td>`).join("")}</tr><tr><th>Ans.</th>${part.map(x=>`<td class="ka">${x?mt(keyAns(x.q)):""}</td>`).join("")}</tr>`;
+      items.push(t);
+    }
+    for(const x of wr){
+      const d=document.createElement("div");d.className="ws-q wans";
+      d.innerHTML=`<span class="n">Q${x.n}.</span><div class="qc">${String(wAns(x.q)||"–").split("\n").map(l=>`<div class="s">${mt(l)}</div>`).join("")}</div>`;
+      items.push(d);
+    }
+  }
+  return items;
+}
 function build(){
+  if(bpOn())return buildBoard();
   const M=$("measure");M.innerHTML="";
   let qs=[...picked.values()].map(q=>q.hasImg?{...q,img:imgCache[q.id]||null}:q);
   if(settings.group)qs=wsSort(qs);
@@ -1883,24 +1917,7 @@ function build(){
     items.push(ev);
   }
   if(settings.key){
-    // short answers (MCQ, FB, T/F, AR, Numerical) in a table; written answers listed below it
-    const all=qs.map((q,i)=>({n:i+1,q})).filter(x=>!isProof(x.q));   // proving questions have no key entry
-    const obj=all.filter(x=>KEY_TABLE.has(x.q.type)),wr=all.filter(x=>!KEY_TABLE.has(x.q.type));
-    if(obj.length||wr.length){
-      const h=document.createElement("div");h.className="ws-sec";h.textContent="Answer Key";items.push(h);
-      const mx=Math.max(0,...obj.map(x=>keyAns(x.q).length)),per=mx<=2?8:mx<=4?6:mx<=8?4:3;   // fewer, wider cells for longer answers
-      for(let i=0;i<obj.length;i+=per){
-        const part=obj.slice(i,i+per);while(part.length<per)part.push(null);
-        const t=document.createElement("table");t.className="ws-ktab atom";
-        t.innerHTML=`<tr><th>Q.</th>${part.map(x=>`<td>${x?x.n:""}</td>`).join("")}</tr><tr><th>Ans.</th>${part.map(x=>`<td class="ka">${x?mt(keyAns(x.q)):""}</td>`).join("")}</tr>`;
-        items.push(t);
-      }
-      for(const x of wr){
-        const d=document.createElement("div");d.className="ws-q wans";
-        d.innerHTML=`<span class="n">Q${x.n}.</span><div class="qc">${String(wAns(x.q)||"–").split("\n").map(l=>`<div class="s">${mt(l)}</div>`).join("")}</div>`;
-        items.push(d);
-      }
-    }
+    items.push(...keyItems(qs.map((q,i)=>({n:i+1,q}))));
   }
   const pages=[];let page,cols,ci;
   const newPage=()=>{page=pageShell(pages.length+1);M.appendChild(page);pages.push(page);cols=page.querySelectorAll(".ws-col");ci=0};
@@ -1944,7 +1961,7 @@ async function ensureFonts(){const f=curFont(),fam=f.fam.split(",")[0];
 try{document.fonts.addEventListener("loadingdone",()=>{if(!$("v-ws").hidden)schedule()})}catch(e){}
 let timer;function schedule(){clearTimeout(timer);timer=setTimeout(renderPreview,250)}
 async function renderPreview(){
-  $("wsHint").hidden=!!settings.academy;
+  $("wsHint").hidden=!!settings.academy;bpPanel();
   await ensureFonts();await loadPickedImages();
   const pages=build();const S=$("sheets");S.innerHTML="";
   if(!pages.length){S.innerHTML=`<div class="empty">Tick questions in the Questions tab to build a worksheet. You can tick from several chapters.</div>`;$("pageInfo").textContent="";return}
@@ -1957,9 +1974,118 @@ async function renderPreview(){
 }
 // Teacher's "Diagram sizes" list (rebuilt only when the set of diagrams changes, so sliding stays smooth)
 let iszSig="";
-function wsOrder(){const qs=[...picked.values()];return settings.group?wsSort(qs):qs}
+// ================= Board paper (Maths X, CBSE sample paper format) =================
+// settings.bp = {subj, slots:[{sec,a,b}], notes:[…], prev:{…}}: a and b are question ids, b = the OR choice ("" = none)
+const bpOn=()=>!!(settings.bp&&settings.bp.slots&&settings.bp.slots.some(s=>picked.has(s.a)||(s.b&&picked.has(s.b))));
+// The paper as it is now: unticked questions drop out, questions ticked later join their section
+function bpRows(){
+  const rows=[],seen=new Set();
+  for(const s of settings.bp.slots){const l=[s.a,s.b].filter(id=>id&&picked.has(id));if(!l.length)continue;l.forEach(id=>seen.add(id));rows.push({sec:s.sec,a:picked.get(l[0]),b:l[1]?picked.get(l[1]):null})}
+  for(const q of picked.values())if(!seen.has(q.id)){const m=secOf(q);rows.push({sec:(placeOf(q)||"").split("|")[0]||(m<=1?"A":m===2?"B":m===3?"C":m===4?"E":"D"),a:q,b:null})}
+  const ar=x=>x.sec==="A"&&x.a.type==="AR"?1:0;
+  rows.sort((x,y)=>x.sec<y.sec?-1:x.sec>y.sec?1:ar(x)-ar(y));   // stable: keeps the order inside a section
+  rows.forEach((x,i)=>x.n=i+1);return rows;
+}
+const bpLabels=()=>bpRows().flatMap(x=>x.b?[{q:x.a,n:x.n+"(A)"},{q:x.b,n:x.n+"(B)"}]:[{q:x.a,n:x.n}]);
+function bpBody(q){
+  const br=h=>h.replace(/\n/g,"<br>"),im=q.img?`<div class="qimg"><img src="${q.img}" alt="" style="width:${(effW(q)*.5).toFixed(1)}%;aspect-ratio:${q.imgAR||1.5}"></div>`:"";
+  const st=settings.srcOn&&srcPrint(q)?`<div class="srcl"><span>[${esc(srcPrint(q))}]</span></div>`:"";
+  if(q.type==="AR")return `<div class="s"><b>Assertion (A):</b> ${br(mt(q.text))}</div>${im}<div class="s"><b>Reason (R):</b> ${br(mt(q.reason))}</div>`+st;
+  if(q.type==="CS"){const ask=/answer\s+the\s+(following|questions)|based\s+on\s+the\s+(above|given)/i.test(q.case||"");
+    return `${q.ctitle?`<div class="s"><b>${mt(q.ctitle)}</b></div>`:""}<div class="s">${br(mt(q.case))}</div>${im}${ask?"":`<div class="s bpask">Based on the above information, answer the following questions:</div>`}`+csHTML(q)+st}
+  const t=document.createElement("div");t.innerHTML=br(qTextHTML(q.text,""));if(im)(t.children[0]||t).insertAdjacentHTML(t.children[0]?"afterend":"beforeend",im);
+  return t.innerHTML+(isMCQ(q.type)?(hasOImg(q)?oGridHTML(q,q.opts||[]).join(""):optsHTML(q.opts||[])):"")+st;
+}
+function buildBoard(){bpDraw=true;const w=TAB_W;TAB_W=540;try{return drawBoard()}finally{bpDraw=false;TAB_W=w}}
+function drawBoard(){
+  const M=$("measure"),rows=bpRows(),img=q=>q.hasImg?{...q,img:imgCache[q.id]||null}:q,items=[],secs={};
+  const add=(cls,html)=>{const d=document.createElement("div");d.className=cls;d.innerHTML=html;items.push(d);return d};
+  for(const x of rows){const s=secs[x.sec]??={from:x.n,to:x.n,mcq:0,ar:0,or:0,n:0};s.to=x.n;s.n++;if(x.sec==="A")s[x.a.type==="AR"?"ar":"mcq"]++;
+    if(x.sec==="E"?parseCase(x.a.text).items.some(it=>it.alt):x.b||hasOwnOr(x.a))s.or++}
+  const total=rows.reduce((a,x)=>a+SEC_MARKS[x.sec],0),pl=(n,one,many)=>n===1?`1 ${one}`:`${n} ${many}`;
+  add("bph",`${settings.academy?`<div class="bpac">${settings.logo?`<img src="${settings.logo}" alt="">`:""}<span>${esc(settings.academy)}</span></div>`:""}
+    <div class="bpt">SUBJECT: ${esc(paperTitle(settings.bp.subj))}<br>QUESTION PAPER<br>CLASS – X (${session()})</div>
+    <div class="bpmm"><span>Maximum Marks: ${esc((settings.tpMM||"").trim()||total)}</span><span>Time Allowed: ${esc((settings.tpTime||"").trim()||"3 hours")}</span></div>
+    <div class="bpins"><b>General Instructions:</b><u>Read the following instructions very carefully and strictly follow them:</u><ol>${instructions(secs,rows.length).map(t=>`<li>${mt(t)}</li>`).join("")}</ol></div>`);
+  let sec="",arShown=false;
+  const row=(n,q,mk,cls)=>add("ws-q bpr"+(cls||""),`<span class="n">${n}.</span><div class="qc">${bpBody(img(q))}</div><span class="m">${mk}</span>`);
+  for(const x of rows){const S=secs[x.sec],each=SEC_MARKS[x.sec];
+    if(x.sec!==sec){sec=x.sec;
+      const what={A:`${[S.mcq?pl(S.mcq,"multiple choice question","multiple choice questions"):"",S.ar?pl(S.ar,"question","questions")+" of assertion and reasoning type":""].filter(Boolean).join(" and ")} of 1 mark each`,
+        B:pl(S.n,"Very Short Answer (VSA) type question","Very Short Answer (VSA) type questions")+" of 2 marks each",C:pl(S.n,"Short Answer (SA) type question","Short Answer (SA) type questions")+" of 3 marks each",
+        D:pl(S.n,"Long Answer (LA) type question","Long Answer (LA) type questions")+" of 5 marks each",E:pl(S.n,"case-study-based question","case-study-based questions")+" of 4 marks each with sub parts"}[sec];
+      add("bps glue",`<div class="bpsh"><b>SECTION – ${sec}</b><b class="t">(${S.n} x ${each} = ${S.n*each})</b></div><b>This section comprises of ${what}.</b>`);
+      if(items.length===2)add("ws-q bpr bphd glue",`<span class="n">Q. No.</span><div class="qc">Questions</div><span class="m">Marks</span>`)}
+    if(x.a.type==="AR"&&!arShown){arShown=true;const nums=S.ar===1?`Question number ${x.n} is an Assertion and Reason based question carrying 1 mark.`:`Questions number ${x.n} ${S.to-x.n===1?"and":"to"} ${S.to} are Assertion and Reason based questions carrying 1 mark each.`;
+      add("ws-q bpr bpar glue",`<span class="n"></span><div class="qc"><div class="s c"><b>Assertion-Reason Based Questions</b></div><div class="s"><b>Directions: ${nums} Two statements are given, one labelled Assertion (A) and the other labelled Reason (R). Select the correct answer from the options (A), (B), (C) and (D) as given below:</b></div>${
+        ["Both Assertion (A) and Reason (R) are true and Reason (R) is the correct explanation of Assertion (A).","Both Assertion (A) and Reason (R) are true but Reason (R) is not the correct explanation of Assertion (A).","Assertion (A) is true but Reason (R) is false.","Assertion (A) is false but Reason (R) is true."].map((t,i)=>`<div class="o"><span class="l">(${"ABCD"[i]})</span><span>${t}</span></div>`).join("")}</div><span class="m"></span>`)}
+    const parts=x.a.type==="CS"&&[3,4].includes(parseCase(x.a.text).items.filter(it=>!it.plain).length);   // marks stand against the sub-parts
+    row(x.b?x.n+"(A)":x.n,x.a,parts?"":each);
+    if(x.b){add("ws-q bpr bpor glue",`<span class="n"></span><div class="qc">OR</div><span class="m"></span>`);row(x.n+"(B)",x.b,"")}
+  }
+  const pages=[];let col;
+  const newPage=()=>{const p=pageShell(pages.length+1);p.classList.add("bp");p.querySelector(".ws-head").remove();const st=p.querySelector(".tp-strip,.tp-stu,.tp-ins");if(st)p.querySelectorAll(".tp-strip,.tp-stu,.tp-ins").forEach(e=>e.remove());
+    p.querySelector(".ws-body").innerHTML=`<div class="ws-col"></div>`;p.style.setProperty("--qs",(curFont().size*1.1*qScale()).toFixed(2)+"px");M.appendChild(p);pages.push(p);col=p.querySelector(".ws-col")};
+  const place=list=>{for(let el of list)for(let guard=0;guard<60;guard++){
+      col.appendChild(el);if(!guard)fitWide(el);const box=col.getBoundingClientRect(),limit=box.bottom-1;
+      if(el.getBoundingClientRect().bottom<=limit+.5)break;
+      // long questions continue on the next page when a good part fits here; the rest move as a whole
+      const h=el.getBoundingClientRect().height,room=limit-el.getBoundingClientRect().top,first=col.children.length===1;
+      if(el.matches(".ws-q:not(.glue)")&&(first||(h>box.height*.3&&room>150))){const rest=splitQ(el,limit-10);   // 10px: the padding under the last line
+        if(rest&&rest!=="fits"){rest.className=el.className;if(el.matches(".bpr")){const m=document.createElement("span");m.className="m";rest.appendChild(m)}newPage();el=rest;continue}}
+      if(first)break;                                  // taller than a page; leave it
+      const move=[el];col.removeChild(el);
+      while(col.children.length>1&&col.lastElementChild.classList.contains("glue")){move.unshift(col.lastElementChild);col.removeChild(col.lastElementChild)}   // a heading or "OR" goes along
+      newPage();move.slice(0,-1).forEach(x=>col.appendChild(x));
+    }};
+  M.innerHTML="";newPage();place(items);
+  if(settings.key){const k=keyItems(bpLabels());if(k.length){newPage();place(k)}}
+  pages.forEach((p,i)=>{p.querySelector(".pg").textContent=`Page ${i+1} of ${pages.length}`;const c=p.querySelector(".ws-col");[...c.children].filter(e=>e.matches(".bps,.bpr")).forEach((e,j,a)=>{if(!j)e.classList.add("bptop");if(j===a.length-1)e.classList.add("bpend")})});
+  return pages;
+}
+// ---- Making one: ask for the question bank, then choose the questions
+const BP_CLS=10;let bpBank={};
+const bpSubjects=()=>subjectsFor(BP_CLS).filter(s=>/math/i.test(s.name)&&s.n);
+function bpPanel(){const on=bpOn(),b=settings.bp;$("bpInfo").hidden=!on;$("bpMake").textContent=on?"Make another paper":"Make question paper";$("bpOff").hidden=!on;
+  ["wGroup","wMarks","wTp"].forEach(id=>{$(id).closest("label").hidden=on});if(on)$("tpBox").hidden=true;else $("tpBox").hidden=!settings.tp;
+  if(!on)return;const rows=bpRows(),tot=rows.reduce((a,x)=>a+SEC_MARKS[x.sec],0);
+  $("bpInfo").innerHTML=`<b>${rows.length} questions · ${tot} marks</b> from ${esc(b.subj)}${(b.notes||[]).length?`<ul>${b.notes.map(n=>`<li>${esc(n)}</li>`).join("")}</ul>`:""}`}
+$("bpMake").onclick=()=>{const list=bpSubjects();
+  $("bpList").innerHTML=list.length?list.map(s=>`<button class="btn bpsrc" data-subj="${esc(s.name)}"><b>${esc(s.name)}</b><small>${s.n} chapter${s.n===1?"":"s"} with questions${s.hidden?" · hidden from teachers":""}</small></button>`).join(""):`<div class="empty">No Class X Maths questions yet.</div>`;
+  $("bpMsg").textContent=picked.size?`This replaces the ${picked.size} question${picked.size===1?"":"s"} now on your worksheet. Save a draft first if you need them.`:"";$("bpModal").hidden=false};
+$("bpX").onclick=()=>{$("bpModal").hidden=true};
+$("bpList").addEventListener("click",async e=>{const b=e.target.closest("[data-subj]");if(!b||b.disabled)return;const subj=b.dataset.subj,btns=[...$("bpList").querySelectorAll("button")];
+  btns.forEach(x=>x.disabled=true);$("bpMsg").textContent="Choosing questions…";
+  try{await makeBoardPaper(subj);$("bpModal").hidden=true}
+  catch(err){$("bpMsg").textContent=err&&err.bp?err.message:"Could not load the questions. Check your internet and try again."}
+  finally{btns.forEach(x=>x.disabled=false)}});
+async function makeBoardPaper(subj){
+  const c=bpBank[subj];let qs=c&&!profile.admin&&Date.now()-c.t<600000?c.qs:null;   // the admin may have just added questions
+  if(!qs){const chs=visibleChapters(BP_CLS,subj).filter(c=>!c.empty);
+    qs=(await Promise.all(chs.map(async c=>{const l=await api.questions(BP_CLS,subj,c.n);if(profile.admin)return l;
+      const hid=new Set(conList(BP_CLS,subj,c.n,true).filter(x=>x.h).map(x=>nameKey(x.n)));return l.filter(q=>!q.concept||!hid.has(nameKey(q.concept)))}))).flat();
+    bpBank[subj]={t:Date.now(),qs}}
+  const keys=new Map(),K=q=>{if(!keys.has(q))keys.set(q,dupKey(q));return keys.get(q)};
+  const r=choosePaper(qs,{isDup:(a,b)=>a.type===b.type&&dupScore(K(a),K(b))>.9,caseItems:q=>parseCase(q.text).items.length,avoid:new Set(settings.bp?settings.bp.slots.flatMap(s=>[s.a,s.b]):[])});
+  if(!r.picked.length)throw Object.assign(new Error(`${subj} has no questions that fit this paper yet.`),{bp:true});
+  const notes=[],name={A:"one-mark",B:"two-mark",C:"three-mark",D:"five-mark",E:"case study"};
+  for(const [s,n] of Object.entries(r.missing))notes.push(`Section ${s} is short by ${n} ${name[s]} question${n>1?"s":""}. Add more to ${subj}.`);
+  for(const [s,n] of Object.entries(r.noOr))notes.push(`Section ${s}: no OR choice found for ${n} question${n>1?"s":""}.`);
+  if(r.swapped.length)notes.push(`Taken from another chapter: ${r.swapped.map(x=>`Q${x.n} (${x.got||"no chapter"}, not ${x.want})`).join(", ")}.`);
+  const prev=settings.bp&&settings.bp.prev||Object.fromEntries(["cls","topic","font","key","group","tp","tpTime","tpMM"].map(k=>[k,settings[k]]));
+  picked=new Map(r.picked.map(q=>{const {img,...rest}=q;return [q.id,rest]}));savePicked();
+  currentDraft=null;store.set("ws_draft_"+user.uid,null);$("draftNote").hidden=true;
+  Object.assign(settings,{bp:{subj,slots:r.slots,notes,prev},cls:`Class X _ ${subj}`,topic:`${subj} Question Paper`,font:"arimo",key:false,group:false,tp:false,tpTime:"",tpMM:"",imgSizes:{}});
+  fillSettingsUI();saveSet();updateCounts(true);await renderPreview();
+  toast(notes.length?"Paper ready. Check the notes above it.":"Question paper ready");
+}
+// back to the normal two-column worksheet: the questions stay, the earlier settings come back
+function bpEnd(){if(!settings.bp)return;Object.assign(settings,settings.bp.prev||{},{bp:null});fillSettingsUI();saveSet()}
+$("bpOff").onclick=()=>{bpEnd();renderPreview()};
+
+function wsOrder(){if(bpOn())return bpLabels().map(x=>x.q);const qs=[...picked.values()];return settings.group?wsSort(qs):qs}
 function renderImgSizes(){
-  const list=wsOrder().map((q,i)=>({q,n:i+1})).filter(x=>x.q.hasImg&&imgCache[x.q.id]);
+  const list=(bpOn()?bpLabels():wsOrder().map((q,i)=>({q,n:i+1}))).filter(x=>x.q.hasImg&&imgCache[x.q.id]);
   $("imgSizesPanel").hidden=!list.length;
   const sig=list.map(x=>x.q.id+":"+x.n).join(",");if(sig===iszSig)return;iszSig=sig;
   $("imgSizes").innerHTML=list.map(({q,n})=>{const v=effW(q),own=(settings.imgSizes||{})[q.id];
@@ -2934,7 +3060,7 @@ function makePhoneIcon() {
 async function makePpt(opts) {
   try { makePhoneIcon(); } catch (e) {}
   await loadPickedImages(); await ensureFonts();
-  const qs0 = [...picked.values()];
+  const qs0 = bpOn() ? wsOrder() : [...picked.values()];
   if (!qs0.length) { toast("Tick at least one question first"); return null; }
   if (!window.PptxGenJS) { toast("PowerPoint tools did not load. Check your internet and reload."); return null; }
   const qs = settings.group ? wsSort(qs0) : qs0;
