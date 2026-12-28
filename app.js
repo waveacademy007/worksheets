@@ -1,16 +1,16 @@
 // Wave Worksheets — main app
-import { createApi, DEMO } from "./api.js?v=5.8";
+import { createApi, DEMO } from "./api.js?v=5.9";
 import { APP, MODE } from "./config.js";
 const OFFLINE = MODE === "offline";
 // Inside the Android app (APK) the page talks to the phone through this bridge
 const BRIDGE = window.AndroidBridge || null;
 const blobToB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(blob); });
-import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, DIFFS, diffOf, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.8";
-import { SAMPLE } from "./sample-questions.js?v=5.8";
-import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.8";
+import { TYPES, TYPE_ORDER, DEF_MARKS, KEY_TABLE, isMCQ, isProof, tfAns, AR_OPTS, CLASSES, DIFFS, diffOf, SOURCES, parseSources, srcText, srcPrint, parseCase, caseSlots, caseItemText, parseCaseBlock, isCaseSub, isCasePic, questionsText } from "./constants.js?v=5.9";
+import { SAMPLE } from "./sample-questions.js?v=5.9";
+import { defaultSyllabus, mergeChapterMap, addFromQuestions, cleanSyllabus, findItem } from "./syllabus.js?v=5.9";
 // App version: change it (here, in index.html and in version.json) with every update
-const APP_VERSION = "5.8";
-const APP_DATE = "23 Dec 2026";
+const APP_VERSION = "5.9";
+const APP_DATE = "27 Dec 2026";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -22,6 +22,102 @@ function texHTML(tex) {
   // newlines inside KaTeX's drawings (√, vector arrows) must not turn into <br> later
   try { return katex.renderToString(tex, { throwOnError: false, strict: "ignore", output: "html" }).replace(/\n/g, " "); } catch (e) { return esc(tex); }
 }
+// ---- Tables typed in LaTeX: \begin{array}{|c|c|} … \end{array}, or \begin{tabular} … ----
+// KaTeX draws an array on one unbreakable line, so a wide one is cut off at the edge of the column. A table that is too
+// wide becomes a real table whose cells can wrap; when it has more columns than rows it is also turned on its side
+// (a two-row table becomes two columns, going down). fitWide() shrinks whatever is still too wide on the sheet.
+const TAB_W = 250;   // px free for a table in a worksheet column, after the question number and the marks
+const TEXT_CMD = /\\(text|textbf|textrm|textit|mbox)\s*\{((?:[^{}\\]|\\[%&_#, ])*)\}/g;
+const ARG = "\\{((?:[^{}]|\\{[^{}]*\\})*)\\}";                       // {…} with one level of braces inside
+// split at a top-level "&" or "\\" (never inside braces or an inner \begin…\end)
+function texSplit(t, sep) {
+  const out = []; let d = 0, st = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (d === 0 && t.startsWith(sep, i)) { out.push(t.slice(st, i)); i += sep.length - 1; st = i + 1; continue; }
+    if (t[i] === "\\") { if (t.startsWith("\\begin{", i)) d++; else if (t.startsWith("\\end{", i)) d--; i++; continue; }
+    if (t[i] === "{") d++; else if (t[i] === "}") d--;
+  }
+  out.push(t.slice(st)); return out;
+}
+// table body -> rows of cells; a \multicolumn cell is followed by empty ones
+function texRows(body) {
+  const b = body.replace(/\\(hline|hdashline|toprule|midrule|bottomrule)\b/g, " ").replace(/\\cline\s*\{[^{}]*\}/g, " ")
+    .replace(new RegExp(`\\\\multicolumn\\s*\\{\\s*(\\d+)\\s*\\}\\s*${ARG}\\s*${ARG}`, "g"), (m, n, sp, x) => x + " & ".repeat(Math.max(0, Math.min(12, n) - 1)));
+  return texSplit(b, "\\\\").map(r => texSplit(r.replace(/^\s*\[[\d.]+\s*[a-z]{2}\]/, ""), "&").map(c => c.trim())).filter(r => r.some(Boolean));
+}
+// Tables arrive in several shapes (typed over many lines, no $ around them, $$…$$, tabular): bring them all to $\begin{array}…$ on one line
+function tidyTables(s) {
+  if (!/\\begin\{(array|tabular)\}/.test(s)) return s;
+  const tab = new RegExp(`\\$*\\s*\\\\begin\\{tabular\\}\\s*(?:\\[[a-z]\\])?\\s*${ARG}([\\s\\S]*?)\\\\end\\{tabular\\}\\s*\\$*`, "g");
+  s = s.replace(tab, (m, spec, body) => {
+    // tabular cells are plain text with maths in $…$; array cells are the other way round
+    const cell = c => c.split("$").map((x, k) => k % 2 || !x.trim() || /[\\{}]/.test(x.replace(/\\[%&_#]/g, "")) ? x : `\\text{${x.replace(/(^|[^\\])([%#_])/g, "$1\\$2")}}`).join("");
+    return ` $\\begin{array}{${spec}}\\hline ${texRows(body).map(r => r.map(cell).join(" & ")).join(" \\\\ ")}\\end{array}$ `;
+  });
+  let out = "", last = 0, inMath = false;
+  // whole outermost array blocks
+  const re = /\\(begin|end)\{array\}/g; let d = 0, st = 0, m;
+  while ((m = re.exec(s))) {
+    if (m[1] === "begin") { if (d++ === 0) st = m.index; continue; }
+    if (d === 0 || --d > 0) continue;
+    const before = s.slice(last, st), end = m.index + m[0].length;
+    const dbl = /\$\$\s*$/.test(before) && /^\s*\$\$/.test(s.slice(end));
+    const pre = dbl ? before.replace(/\$\$\s*$/, "$") : before;
+    if ((pre.match(/\$/g) || []).length % 2) inMath = !inMath;
+    const block = s.slice(st, end).replace(/\s*\n\s*/g, " ");
+    out += (inMath ? pre.replace(/\n(?=[^$]*$)/g, " ") : pre) + (inMath ? block : `$${block}$`); last = end;
+    if (inMath) { const t = s.slice(last).match(/^\s*(\$\$?)/); if (t) { out += "$"; last += dbl ? t[0].length : t[0].indexOf("$") + 1; inMath = false; } }
+  }
+  return out + s.slice(last);
+}
+// one cell -> HTML: \text{…} becomes ordinary text (so it can wrap), the rest stays KaTeX
+function cellHTML(c) {
+  if (!c) return "";
+  const parts = []; let last = 0;
+  for (const m of c.matchAll(TEXT_CMD)) { parts.push({ x: c.slice(last, m.index) }, { t: m[2], f: m[1] }); last = m.index + m[0].length; }
+  parts.push({ x: c.slice(last) });
+  // text inside a fraction, a bracket pair or with a power on it cannot be taken out of the equation
+  let d = 0;
+  const whole = parts.some(p => { if (p.x === undefined) return d !== 0; d += (p.x.match(/\{/g) || []).length - (p.x.match(/\}/g) || []).length; return /^\s*[\^_]|\\(left|right|begin|end)\b/.test(p.x); });
+  if (whole) return texHTML(c);
+  const txt = t => esc(t.replace(/~|\\[, ]/g, " ").replace(/\\([%&_#])/g, "$1"));
+  return parts.map(p => p.x !== undefined ? (p.x.trim() ? texHTML(p.x) : "") : p.f === "textbf" ? `<b>${txt(p.t)}</b>` : p.f === "textit" ? `<i>${txt(p.t)}</i>` : txt(p.t)).join("");
+}
+// maths holding a wide table -> HTML with a real <table>, or null when there is no table or it already fits
+const ARR_RE = new RegExp(`^([\\s\\S]*?)\\\\begin\\{(array|matrix)\\}\\s*(?:\\[[a-z]\\])?\\s*([\\s\\S]*)\\\\end\\{\\2\\}([\\s\\S]*)$`);
+function arrayTable(tex) {
+  const m = String(tex).match(ARR_RE); if (!m) return null;
+  let [, pre, env, body, post] = m, spec = "";
+  if (env === "array") { const a = body.match(new RegExp(`^${ARG}`)); if (!a) return null; spec = a[1]; body = body.slice(a[0].length); }
+  // size and spacing commands in front of the table are not needed any more
+  pre = pre.replace(/\\(renewcommand|setlength)\s*\{?\\[a-zA-Z]+\}?\s*\{[^{}]*\}|\\def\\[a-zA-Z]+\s*\{[^{}]*\}|\\(tiny|scriptsize|footnotesize|small|normalsize|large|displaystyle|textstyle|centering)\b/g, "").trim(); post = post.trim();
+  while (pre.endsWith("{") && post.startsWith("}")) { pre = pre.slice(0, -1).trim(); post = post.slice(1).trim(); }
+  const bal = t => (t.match(/\{/g) || []).length === (t.match(/\}/g) || []).length;
+  if (!bal(pre) || !bal(post) || /\\(left|right|begin|end)\b|[\^_]$/.test(pre) || /\\(left|right|begin|end)\b|^[\^_]/.test(post)) return null;   // part of a bigger equation
+  let d = 0; for (const x of body.matchAll(/\\(begin|end)\{/g)) { d += x[1] === "begin" ? 1 : -1; if (d < 0) return null; }   // two arrays side by side
+  let rows = texRows(body);
+  const n = Math.max(0, ...rows.map(r => r.length)), ruled = spec.includes("|") || /\\(hline|toprule)/.test(body);
+  if (n < 2 || (!ruled && (n < 4 || rows.length < 2))) return null;      // no lines and few columns: aligned equations, not a table
+  rows = rows.map(r => [...r, ...Array(n - r.length).fill("")]);
+  const w = c => textW(texPlain(c)) * 1.1 * qScale() + 12, odd = /[^lcr|:\s]/.test(spec) || /\\(multicolumn|cline|toprule)\b/.test(body);   // odd: KaTeX cannot draw it at all
+  if (!odd && rows[0].reduce((a, _, k) => a + Math.max(...rows.map(r => w(r[k]))), 0) <= TAB_W) return null;
+  if (n > rows.length && !/\\multicolumn\b/.test(body)) rows = rows[0].map((_, k) => rows.map(r => r[k]));
+  return (pre ? texHTML(pre) : "") + `<table class="dtab"><tbody>${rows.map(r => `<tr>${r.map(c => `<td${texPlain(c).length <= 14 ? ' class="nw"' : ""}>${cellHTML(c)}</td>`).join("")}</tr>`).join("")}</tbody></table>` + (post && !/^[.,;:]$/.test(post) ? texHTML(post) : "");
+}
+// last check on the sheet: a table or equation still wider than its place is made smaller, never cut off
+function fitWide(el) {
+  for (const t of el.querySelectorAll(".dtab,.katex")) {
+    if (t.parentElement.closest(".dtab,.katex")) continue;
+    const box = t.parentElement.closest("td,.s,.case,.o > span,.qc"); if (!box) continue;
+    const cs = getComputedStyle(box), room = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight); if (room <= 0) continue;
+    const isT = t.matches(".dtab"), width = () => isT ? t.getBoundingClientRect().width : Math.max(0, ...[...t.querySelectorAll(".katex-html > .base")].map(b => b.getBoundingClientRect().width));
+    let w = width(), k = 1;
+    for (let i = 0; i < 6 && w > room + 0.5 && k > 0.3; i++) {
+      if (isT && k * room / w < 0.75) t.querySelectorAll("td.nw").forEach(c => c.classList.remove("nw"));   // let short cells wrap before going tiny
+      k *= room / w * 0.98; t.style.fontSize = (isT ? k : k * 1.04).toFixed(3) + "em"; w = width();
+    }
+  }
+}
 // "Statement I:", "Statement-2 –", or a "Statement II" that starts a sentence -> bold label (question text only, never the options)
 const STMT_RE = /\bStatement\s*[-–]?\s*(?:IV|I{1,3}|[1-4])\b(?:\s*[:.)\-–])?/g;
 // Statement II (and any after it) starts on a new line
@@ -32,9 +128,13 @@ const stmtB = h => h.replace(STMT_RE, (m, i, all) => {
 });
 // text with maths -> HTML (newlines are left to the caller); lab: bold the "Statement I:" labels
 function mt(s, lab) {
-  s = String(s ?? ""); let out = "", last = 0; const tx = lab ? t => stmtB(esc(t)) : esc;
+  s = tidyTables(String(s ?? "")); let out = "", last = 0; const tx = lab ? t => stmtB(esc(t)) : esc;
   for (const m of s.matchAll(MATH_RE)) {
     out += tx(s.slice(last, m.index)); last = m.index + m[0].length;
+    const tab = arrayTable(m[1]);
+    if (tab) {   // no stray ":" on a line of its own above the table, or "." below it
+      out = out.replace(/\s+([:.\-–])\s*$/, "\u00a0$1") + tab; last += (s.slice(last).match(/^\s*[.,;:](?=\s|$)/) || [""])[0].length; continue;
+    }
     const punct = (s.slice(last).match(/^[.,;:!?)\]]+/) || [""])[0]; last += punct.length;   // keep "." or "," on the same line as the equation
     out += punct ? `<span class="mx">${texHTML(m[1])}${esc(punct)}</span>` : texHTML(m[1]);
   }
@@ -1747,7 +1847,7 @@ function splitQ(q,limit){
   if(b.matches(".s,.o,.case")){
     const tw=document.createTreeWalker(b,NodeFilter.SHOW_TEXT);let node,cut=null,first=true;const seenK=new Set();
     outer:while((node=tw.nextNode())){if(node.parentElement.closest(".l,.mk"))continue;
-      const kx=node.parentElement.closest(".katex");   // an equation moves as one piece
+      const kx=node.parentElement.closest(".dtab")||node.parentElement.closest(".katex");   // a table or an equation moves as one piece
       if(kx){if(seenK.has(kx))continue;seenK.add(kx);if(kx.getBoundingClientRect().bottom>limit+0.5){if(!first)cut={el:kx};break outer}first=false;continue}
       const re=/\S+/g;let m;
       while((m=re.exec(node.data))){const r=document.createRange();r.setStart(node,m.index);r.setEnd(node,m.index+m[0].length);
@@ -1755,7 +1855,7 @@ function splitQ(q,limit){
         if(bot>limit+0.5){if(!first)cut={node,off:m.index};break outer}first=false}}
     if(cut){const r=document.createRange();if(cut.el)r.setStartBefore(cut.el);else r.setStart(cut.node,cut.off);r.setEndAfter(b.lastChild);const frag=r.extractContents();
       cont=b.cloneNode(false);if(b.classList.contains("o")){const l=document.createElement("span");l.className="l";cont.appendChild(l)}
-      cont.appendChild(frag);b.classList.add("brk");cont.classList.add("cont")}
+      cont.appendChild(frag);if(!(cut.el&&cut.el.matches(".dtab")))b.classList.add("brk");cont.classList.add("cont")}
   }
   if(!cont&&i===0)return null;
   const rq=document.createElement("div");rq.className="ws-q";rq.innerHTML='<span class="n"></span><div class="qc"></div>';  // continuation: no number
@@ -1809,7 +1909,7 @@ function build(){
   // fill column 1 completely before column 2, splitting a question across columns/pages when needed
   for(let el of items){
     for(let guard=0;guard<200;guard++){
-      const col=cols[ci];col.appendChild(el);
+      const col=cols[ci];col.appendChild(el);if(!guard)fitWide(el);
       const limit=col.getBoundingClientRect().bottom;
       if(el.classList.contains("atom")){
         if(el.getBoundingClientRect().bottom<=limit+0.5||col.children.length===1)break;
@@ -2387,6 +2487,7 @@ const PH_TYPES = ["MCQ", "MCQJ", "FB", "TF", "AR", "GR", "NUM", "M1", "VSA", "SA
 const PH_PROMPT = `You read photos or screenshots of exam questions (Physics, Chemistry, Maths, Biology; CBSE, JEE, NEET) and return every question you see, exactly as printed.
 Rules:
 - Copy the wording exactly. Write ALL mathematics (symbols, variables, units with powers, fractions, roots, vectors, integrals, sums, limits, matrices, chemical formulas with subscripts) as LaTeX inside single dollar signs, e.g. $\\frac{x}{10}$, $X_{L}=70\\,\\Omega$, $\\vec{F}$, $\\hat{\\imath}$, $\\int_{0}^{1} x^{2}\\,dx$, $\\begin{vmatrix} a & b \\\\ c & d \\end{vmatrix}$. Plain words stay outside the dollar signs.
+- A printed table goes in the question text as one line: $\\begin{array}{|c|c|} \\hline \\text{Class} & 0-10 \\\\ \\hline \\text{Frequency} & 5 \\\\ \\hline \\end{array}$, with every row and column of the photo and words in \\text{}.
 - Ignore website or app parts that are not the question: buttons, "Show answer", "Your answer", "Tap an option", menus, adverts, question-number badges.
 - type: MCQ (4 options), MCQJ (4 options and the source is JEE or NEET), FB (fill in the blank, no options), TF (true/false), AR (assertion and reason), GR (give reason), NUM (numerical answer, no options, JEE style), M1/VSA/SA/LA (written answer of 1/2/3/5 marks), PR (prove/show that), CS (case study with a passage).
 - options: the option texts only, without "(a)", "A." labels, in order.
